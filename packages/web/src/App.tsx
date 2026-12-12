@@ -1,0 +1,476 @@
+import React, { useCallback, useEffect, useState } from 'react';
+import { DecisionExerciseType, DrillCategory } from '@poker-zero/poker-engine';
+import {
+  BookOpen,
+  Dumbbell,
+  GraduationCap,
+  HelpCircle,
+  History,
+  Play,
+  Settings,
+  X,
+} from 'lucide-react';
+import { BootstrapData, ClientTableView, LessonProgressRow, api } from './api';
+import { BeyondRulesView } from './components/BeyondRulesView';
+import { DrillsView } from './components/DrillsView';
+import { FirstSessionLesson } from './components/FirstSessionLesson';
+import { GlossaryProvider } from './components/GlossaryTerm';
+import { HandReferenceDrawer } from './components/HandReferenceDrawer';
+import { HandWorkshop } from './components/HandWorkshop';
+import { PokerTableView } from './components/PokerTableView';
+import { ReviewView } from './components/ReviewView';
+import { WelcomeScreen } from './components/WelcomeScreen';
+
+type MainSection = 'welcome' | 'learn' | 'play' | 'drills' | 'review';
+type LearnSubSection = 'first_session' | 'hand_workshop' | 'beyond_rules';
+
+export const App: React.FC = () => {
+  const [boot, setBoot] = useState<BootstrapData | null>(null);
+  const [loadError, setLoadError] = useState<string | null>(null);
+
+  const [section, setSection] = useState<MainSection>('welcome');
+  const [learnSub, setLearnSub] = useState<LearnSubSection>('first_session');
+  const [activeTableId, setActiveTableId] = useState<string>('guided-main');
+  const [activeTableMode, setActiveTableMode] = useState<'guided' | 'independent' | 'branched'>('guided');
+  const [reviewHandId, setReviewHandId] = useState<string | null>(null);
+  const [reviewSubTab, setReviewSubTab] = useState<'hands' | 'decisions' | 'skills' | 'backup'>('hands');
+  const [drillLaunch, setDrillLaunch] = useState<{
+    mode?: 'drills' | 'decision_practice';
+    decisionExercise?: DecisionExerciseType;
+    decisionSessionId?: string;
+    category?: DrillCategory;
+    focusTag?: string;
+  }>({});
+
+  const [handRefOpen, setHandRefOpen] = useState(false);
+  const [settingsOpen, setSettingsOpen] = useState(false);
+
+  const loadBootstrap = useCallback(async () => {
+    try {
+      const data = await api.bootstrap();
+      setBoot(data);
+      setLoadError(null);
+      return data;
+    } catch (err) {
+      setLoadError((err as Error).message);
+      return null;
+    }
+  }, []);
+
+  useEffect(() => {
+    loadBootstrap().then((data) => {
+      if (!data) return;
+      // First-time user lands directly on Welcome with "I've never played".
+      // Returning user also sees Welcome with one-click "Resume: <exact spot>" OR can click any top tab.
+      setSection('welcome');
+    });
+  }, [loadBootstrap]);
+
+  // Global `?` shortcut for Hand Reference Drawer (preserves exact place & unfinished decisions!)
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      if (
+        e.target instanceof HTMLInputElement ||
+        e.target instanceof HTMLTextAreaElement ||
+        e.target instanceof HTMLSelectElement
+      ) {
+        return;
+      }
+      if (e.key === '?') {
+        e.preventDefault();
+        setHandRefOpen((v) => !v);
+      } else if (e.key === 'Escape') {
+        setHandRefOpen(false);
+        setSettingsOpen(false);
+      }
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, []);
+
+  const updateSetting = async (patch: Record<string, unknown>) => {
+    const updated = await api.updateSettings(patch);
+    setBoot((prev) => (prev ? { ...prev, settings: updated } : prev));
+  };
+
+  const handleLessonProgressSaved = (row: LessonProgressRow) => {
+    setBoot((prev) => {
+      if (!prev) return prev;
+      const others = prev.lessonProgress.filter((l) => l.lessonId !== row.lessonId);
+      return { ...prev, lessonProgress: [...others, row] };
+    });
+  };
+
+  const handleStartNeverPlayed = () => {
+    setSection('learn');
+    setLearnSub('first_session');
+    api
+      .updateResume({
+        hasStarted: true,
+        section: 'learn',
+        routeKey: 'first_session',
+        label: 'First Session · Step 1 of 5',
+        stateJson: { stepIndex: 0 },
+      })
+      .then((rs) => setBoot((prev) => (prev ? { ...prev, resumeState: rs } : prev)))
+      .catch(() => {});
+  };
+
+  const handleResume = () => {
+    if (!boot) return;
+    const rs = boot.resumeState;
+    if (rs.section === 'play') {
+      const tid = String(rs.stateJson?.tableId ?? rs.routeKey ?? 'guided-main');
+      const m = (rs.stateJson?.mode as 'guided' | 'independent' | 'branched') ?? 'guided';
+      setActiveTableId(tid);
+      setActiveTableMode(m);
+      setSection('play');
+      return;
+    }
+    if (rs.section === 'drills') {
+      if (rs.routeKey === 'decision_practice' || rs.stateJson?.mode === 'decision_practice') {
+        setDrillLaunch({
+          mode: 'decision_practice',
+          decisionSessionId: rs.stateJson?.sessionId ? String(rs.stateJson.sessionId) : undefined,
+        });
+        setSection('drills');
+        return;
+      }
+      const cat = rs.stateJson?.category as DrillCategory | undefined;
+      const ft = rs.stateJson?.focusTag as string | undefined;
+      setDrillLaunch({ mode: 'drills', category: cat, focusTag: ft });
+      setSection('drills');
+      return;
+    }
+    if (rs.section === 'review') {
+      setSection('review');
+      return;
+    }
+    setSection('learn');
+    if (rs.routeKey === 'hand_workshop') setLearnSub('hand_workshop');
+    else if (rs.routeKey.startsWith('beyond_')) setLearnSub('beyond_rules');
+    else setLearnSub('first_session');
+  };
+
+  const handleStartGuidedRoundWithRef = async () => {
+    await api.startTable({
+      mode: 'guided',
+      tableId: 'guided-main',
+      scenarioId: 'guided_hu_showdown',
+      openHandRefInitially: true,
+    });
+    setActiveTableId('guided-main');
+    setActiveTableMode('guided');
+    setSection('play');
+    setHandRefOpen(true);
+  };
+
+  const handleBranchCreated = (branched: ClientTableView) => {
+    setActiveTableId(branched.tableId);
+    setActiveTableMode('branched');
+    setSection('play');
+  };
+
+  if (loadError) {
+    return (
+      <div style={{ maxWidth: 620, margin: '60px auto', padding: 24 }} className="panel stack-md">
+        <h2>Unable to connect to local Poker Zero server</h2>
+        <p style={{ margin: 0, color: 'var(--text-secondary)' }}>{loadError}</p>
+        <button type="button" className="btn btn-primary" onClick={() => loadBootstrap()}>
+          Retry connection
+        </button>
+      </div>
+    );
+  }
+
+  if (!boot) {
+    return (
+      <div style={{ maxWidth: 480, margin: '80px auto', textAlign: 'center' }} className="panel">
+        Loading Poker Zero…
+      </div>
+    );
+  }
+
+  const { settings } = boot;
+  const firstSessionProgress = boot.lessonProgress.find((l) => l.lessonId === 'first_session');
+
+  return (
+    <GlossaryProvider>
+      <div className={`app-shell ${settings.reducedMotion ? 'reduced-motion' : ''}`}>
+        {/* Top Bar */}
+        <header className="topbar">
+          <button
+            type="button"
+            className="brand"
+            onClick={() => {
+              loadBootstrap().catch(() => {});
+              setSection('welcome');
+            }}
+          >
+            <span className="brand-mark">♠</span>
+            <span className="brand-title">Poker Zero</span>
+          </button>
+
+          <nav className="nav-tabs" aria-label="Main sections">
+            <button
+              type="button"
+              className={`nav-tab ${section === 'learn' ? 'active' : ''}`}
+              onClick={() => setSection('learn')}
+              data-testid="nav-learn"
+            >
+              <GraduationCap size={16} /> Learn
+            </button>
+            <button
+              type="button"
+              className={`nav-tab ${section === 'play' ? 'active' : ''}`}
+              onClick={() => setSection('play')}
+              data-testid="nav-play"
+            >
+              <Play size={16} /> Play
+            </button>
+            <button
+              type="button"
+              className={`nav-tab ${section === 'drills' ? 'active' : ''}`}
+              onClick={() => setSection('drills')}
+              data-testid="nav-drills"
+            >
+              <Dumbbell size={16} /> Drills
+            </button>
+            <button
+              type="button"
+              className={`nav-tab ${section === 'review' ? 'active' : ''}`}
+              onClick={() => {
+                setSection('review');
+                loadBootstrap().catch(() => {});
+              }}
+              data-testid="nav-review"
+            >
+              <History size={16} /> Review
+            </button>
+          </nav>
+
+          <div className="topbar-actions">
+            <button
+              type="button"
+              className="btn btn-sm"
+              onClick={() => setHandRefOpen(true)}
+              data-testid="open-hand-ref-btn"
+              title="Open Hand Ranking Reference (?)"
+            >
+              <BookOpen size={15} color="var(--accent-gold)" />
+              Hand Reference
+              <span className="kbd">?</span>
+            </button>
+            <button
+              type="button"
+              className="btn btn-ghost btn-sm"
+              onClick={() => setSettingsOpen((v) => !v)}
+              aria-label="Settings"
+              data-testid="open-settings-btn"
+            >
+              <Settings size={17} />
+            </button>
+          </div>
+        </header>
+
+        {/* Settings Dropdown Panel */}
+        {settingsOpen && (
+          <div
+            className="glossary-popover-backdrop"
+            onClick={() => setSettingsOpen(false)}
+            role="dialog"
+            aria-modal="true"
+            aria-label="Preferences"
+          >
+            <div className="glossary-popover-card stack-md" onClick={(e) => e.stopPropagation()}>
+              <div className="row-between">
+                <h3 style={{ fontSize: 20 }}>Display & Table Preferences</h3>
+                <button
+                  type="button"
+                  className="btn btn-ghost btn-sm"
+                  onClick={() => setSettingsOpen(false)}
+                >
+                  <X size={16} />
+                </button>
+              </div>
+              <label className="row-between" style={{ cursor: 'pointer', fontSize: 14.5 }}>
+                <span>Reduce / disable animations</span>
+                <input
+                  type="checkbox"
+                  checked={settings.reducedMotion}
+                  onChange={(e) => updateSetting({ reducedMotion: e.target.checked })}
+                  data-testid="setting-reduced-motion"
+                />
+              </label>
+              <label className="row-between" style={{ cursor: 'pointer', fontSize: 14.5 }}>
+                <span>4-color deck (blue ♦, green ♣)</span>
+                <input
+                  type="checkbox"
+                  checked={settings.fourColorDeck}
+                  onChange={(e) => updateSetting({ fourColorDeck: e.target.checked })}
+                  data-testid="setting-four-color"
+                />
+              </label>
+              <label className="row-between" style={{ cursor: 'pointer', fontSize: 14.5 }}>
+                <span>Speak card names aloud when tapped</span>
+                <input
+                  type="checkbox"
+                  checked={settings.speakCards}
+                  onChange={(e) => updateSetting({ speakCards: e.target.checked })}
+                />
+              </label>
+              <div style={{ fontSize: 12.5, color: 'var(--text-muted)' }}>
+                <HelpCircle size={13} style={{ verticalAlign: 'middle', marginRight: 4 }} />
+                Preferences are saved locally in SQLite ({boot.dbPath}).
+              </div>
+            </div>
+          </div>
+        )}
+
+        {/* Main Content Area */}
+        <main className="main-content">
+          {section === 'welcome' && (
+            <WelcomeScreen
+              resumeState={boot.resumeState}
+              fourColor={settings.fourColorDeck}
+              onStartFromZero={handleStartNeverPlayed}
+              onResume={handleResume}
+              onStartDecisionPractice={() => {
+                setDrillLaunch({ mode: 'decision_practice' });
+                setSection('drills');
+              }}
+            />
+          )}
+
+          {section === 'learn' && (
+            <div className="stack-md">
+              <div className="row-wrap" style={{ justifyContent: 'center', gap: 8 }}>
+                <button
+                  type="button"
+                  className={`btn btn-sm ${learnSub === 'first_session' ? 'btn-primary' : ''}`}
+                  onClick={() => setLearnSub('first_session')}
+                  data-testid="learn-sub-first-session"
+                >
+                  1. First Session (Cards & First Pair)
+                </button>
+                <button
+                  type="button"
+                  className={`btn btn-sm ${learnSub === 'hand_workshop' ? 'btn-primary' : ''}`}
+                  onClick={() => setLearnSub('hand_workshop')}
+                  data-testid="learn-sub-workshop"
+                >
+                  2. Hand Workshop (All 10 Hands & Best 5)
+                </button>
+                <button
+                  type="button"
+                  className={`btn btn-sm ${learnSub === 'beyond_rules' ? 'btn-primary' : ''}`}
+                  onClick={() => setLearnSub('beyond_rules')}
+                  data-testid="learn-sub-beyond"
+                >
+                  3. Beyond the Rules (Strategy & Live $1/$2)
+                </button>
+              </div>
+
+              {learnSub === 'first_session' && (
+                <FirstSessionLesson
+                  initialProgress={firstSessionProgress}
+                  fourColor={settings.fourColorDeck}
+                  speakCards={settings.speakCards}
+                  onProgressSaved={handleLessonProgressSaved}
+                  onGoToWorkshop={() => setLearnSub('hand_workshop')}
+                  onStartGuidedRoundWithRef={handleStartGuidedRoundWithRef}
+                />
+              )}
+
+              {learnSub === 'hand_workshop' && (
+                <HandWorkshop
+                  lessonProgress={boot.lessonProgress}
+                  fourColor={settings.fourColorDeck}
+                  speakCards={settings.speakCards}
+                  onProgressSaved={handleLessonProgressSaved}
+                  onStartGuidedRound={() => {
+                    setActiveTableId('guided-main');
+                    setActiveTableMode('guided');
+                    setSection('play');
+                  }}
+                />
+              )}
+
+              {learnSub === 'beyond_rules' && (
+                <BeyondRulesView
+                  lessonProgress={boot.lessonProgress}
+                  fourColor={settings.fourColorDeck}
+                  onProgressSaved={handleLessonProgressSaved}
+                />
+              )}
+            </div>
+          )}
+
+          {section === 'play' && (
+            <PokerTableView
+              initialTableId={activeTableId}
+              initialMode={activeTableMode}
+              fourColor={settings.fourColorDeck}
+              speakCards={settings.speakCards}
+              defaultSmallBlind={settings.defaultSmallBlind}
+              defaultBigBlind={settings.defaultBigBlind}
+              defaultSeatCount={settings.defaultSeatCount}
+              onInspectInReplayer={(hid) => {
+                setReviewHandId(hid);
+                setSection('review');
+              }}
+              onOpenHandReference={() => setHandRefOpen(true)}
+            />
+          )}
+
+          {section === 'drills' && (
+            <DrillsView
+              initialMode={drillLaunch.mode ?? 'drills'}
+              initialDecisionExercise={drillLaunch.decisionExercise}
+              initialDecisionSessionId={drillLaunch.decisionSessionId}
+              initialCategory={drillLaunch.category}
+              initialFocusTag={drillLaunch.focusTag}
+              fourColor={settings.fourColorDeck}
+              speakCards={settings.speakCards}
+              onAttemptRecorded={() => {
+                loadBootstrap().catch(() => {});
+              }}
+              onGoToReviewDecisions={() => {
+                setReviewSubTab('decisions');
+                setSection('review');
+              }}
+            />
+          )}
+
+          {section === 'review' && (
+            <ReviewView
+              initialHandId={reviewHandId}
+              initialSubTab={reviewSubTab}
+              fourColor={settings.fourColorDeck}
+              dbPath={boot.dbPath}
+              onBranchCreated={handleBranchCreated}
+              onLaunchTargetedDrill={(category, focusTag) => {
+                setDrillLaunch({ mode: 'drills', category, focusTag });
+                setSection('drills');
+              }}
+              onLaunchDecisionPractice={(exercise) => {
+                setDrillLaunch({ mode: 'decision_practice', decisionExercise: exercise });
+                setSection('drills');
+              }}
+              onDataImported={() => {
+                loadBootstrap().catch(() => {});
+              }}
+            />
+          )}
+        </main>
+
+        {/* Persistent Non-Destructive Hand Reference Drawer */}
+        <HandReferenceDrawer
+          open={handRefOpen}
+          onClose={() => setHandRefOpen(false)}
+          fourColor={settings.fourColorDeck}
+        />
+      </div>
+    </GlossaryProvider>
+  );
+};

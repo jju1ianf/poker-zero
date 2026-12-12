@@ -1,0 +1,29 @@
+{
+  "name": "poker-zero",
+  "version": "1.0.0",
+  "private": true,
+  "description": "Local-first No-Limit Texas Hold'em learning & practice studio for absolute beginners",
+  "workspaces": [
+    "packages/poker-engine",
+    "packages/server",
+    "packages/web"
+  ],
+  "scripts": {
+    "dev": "concurrently -k -n server,web -c cyan,green \"npm --workspace=@poker-zero/server run dev\" \"npm --workspace=@poker-zero/web run dev\"",
+    "build": "npm --workspace=@poker-zero/poker-engine run build && npm --workspace=@poker-zero/web run build && npm --workspace=@poker-zero/server run build",
+    "start": "npm --workspace=@poker-zero/server run start",
+    "test": "npm --workspace=@poker-zero/poker-engine run test && npm --workspace=@poker-zero/server run test",
+    "test:engine": "npm --workspace=@poker-zero/poker-engine run test",
+    "test:server": "npm --workspace=@poker-zero/server run test",
+    "test:e2e": "node e2e/walkthrough.mjs && node e2e/decision-practice.mjs",
+    "test:e2e:decision": "node e2e/decision-practice.mjs",
+    "typecheck": "npm --workspace=@poker-zero/poker-engine run typecheck && npm --workspace=@poker-zero/server run typecheck && npm --workspace=@poker-zero/web run typecheck"
+  },
+  "devDependencies": {
+    "concurrently": "^9.1.2",
+    "playwright-core": "^1.51.1",
+    "tsx": "^4.19.3",
+    "typescript": "^5.8.2",
+    "vitest": "^3.1.1"
+  }
+}

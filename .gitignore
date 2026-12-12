@@ -1,0 +1,10 @@
+node_modules/
+dist/
+data/*.db
+data/*.db-wal
+data/*.db-shm
+*.log
+.DS_Store
+e2e/screenshots/
+e2e/screenshots-dp/
+e2e/screenshots-mobile/
