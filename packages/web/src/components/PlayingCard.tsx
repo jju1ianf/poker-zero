@@ -64,12 +64,18 @@ interface PlayingCardProps {
   highlightSuit?: boolean;
 }
 
+/**
+ * Clean non-overlapping card metrics (inspired by Jumbo-Index pro poker cards).
+ * Notice: NO absolutely-positioned center pip colliding with corner pips!
+ * - xs / sm / md use a single crisp top-left jumbo rank+suit + clean bottom-right center emblem in normal flex flow.
+ * - lg / xl use a clean 3-zone flex layout (top corner, dedicated middle emblem row, bottom corner) so pips NEVER collide.
+ */
 const SIZE_METRICS = {
-  xs: { rankPx: 15, cornerSuit: 11, centerSuit: 18 },
-  sm: { rankPx: 18, cornerSuit: 13, centerSuit: 24 },
-  md: { rankPx: 22, cornerSuit: 14, centerSuit: 32 },
-  lg: { rankPx: 28, cornerSuit: 18, centerSuit: 46 },
-  xl: { rankPx: 38, cornerSuit: 24, centerSuit: 68 },
+  xs: { rankPx: 14, cornerSuit: 10, centerSuit: 16 },
+  sm: { rankPx: 17, cornerSuit: 11, centerSuit: 22 },
+  md: { rankPx: 20, cornerSuit: 12, centerSuit: 26 },
+  lg: { rankPx: 24, cornerSuit: 15, centerSuit: 36 },
+  xl: { rankPx: 32, cornerSuit: 20, centerSuit: 54 },
 };
 
 export const PlayingCard: React.FC<PlayingCardProps> = ({
@@ -104,12 +110,10 @@ export const PlayingCard: React.FC<PlayingCardProps> = ({
   const plain = describeCardPlain(card);
   const isInteractive = Boolean(onClick || onDescribe);
   const needsUnderline = card.rank === 6 || card.rank === 9;
-  const isCompactCard = size === 'xs' || size === 'sm';
+  const useJumboTwoZone = size === 'xs' || size === 'sm' || size === 'md';
 
   const handleClick = () => {
-    if (onDescribe) {
-      onDescribe(plain);
-    }
+    if (onDescribe) onDescribe(plain);
     if (speakOnTap && typeof window !== 'undefined' && 'speechSynthesis' in window) {
       try {
         window.speechSynthesis.cancel();
@@ -141,72 +145,88 @@ export const PlayingCard: React.FC<PlayingCardProps> = ({
         fontSize: px,
         color,
         padding: markRank ? '1px 4px' : undefined,
-        borderRadius: markRank ? 6 : undefined,
-        background: markRank ? 'rgba(235, 178, 68, 0.38)' : undefined,
-        outline: markRank ? '2px solid #d98e04' : undefined,
+        borderRadius: markRank ? 5 : undefined,
+        background: markRank ? 'rgba(217, 164, 65, 0.34)' : undefined,
+        outline: markRank ? '2px solid #c58a1c' : undefined,
       }}
     >
       {rankDisplay(card.rank)}
     </span>
   );
 
-  // Mobile-optimized bold face for compact cards so ranks & suits stay unmistakable across a 5-card board
-  const content = isCompactCard ? (
+  // Guaranteed zero-overlap normal-flow card layouts!
+  const content = useJumboTwoZone ? (
     <>
       {badge && <span className="card-badge-tag">{badge}</span>}
-      <div className="card-compact-face" style={{ color }}>
-        <div className="card-compact-top">
+      <div className="card-jumbo-face" style={{ color }}>
+        <div className="card-jumbo-header">
           {rankSpan(m.rankPx, highlightRank)}
+          {size === 'md' && (
+            <span
+              className="card-jumbo-mini-suit"
+              style={{
+                padding: highlightSuit ? 2 : 0,
+                borderRadius: highlightSuit ? 4 : 0,
+                background: highlightSuit ? 'rgba(92, 164, 245, 0.25)' : undefined,
+                outline: highlightSuit ? '1.5px solid #2563eb' : undefined,
+              }}
+            >
+              <SuitIcon suit={card.suit} size={m.cornerSuit} color={color} />
+            </span>
+          )}
         </div>
-        <div
-          className="card-compact-suit"
-          style={{
-            padding: highlightSuit ? 3 : 0,
-            borderRadius: highlightSuit ? 999 : 0,
-            background: highlightSuit ? 'rgba(92, 164, 245, 0.28)' : undefined,
-            outline: highlightSuit ? '2px solid #2563eb' : undefined,
-          }}
-        >
-          <SuitIcon suit={card.suit} size={m.centerSuit} color={color} />
+        <div className="card-jumbo-emblem">
+          <span
+            style={{
+              display: 'inline-flex',
+              padding: highlightSuit ? 4 : 0,
+              borderRadius: highlightSuit ? 999 : 0,
+              background: highlightSuit ? 'rgba(92, 164, 245, 0.22)' : undefined,
+              outline: highlightSuit ? '2px solid #2563eb' : undefined,
+            }}
+          >
+            <SuitIcon suit={card.suit} size={m.centerSuit} color={color} />
+          </span>
         </div>
       </div>
     </>
   ) : (
     <>
       {badge && <span className="card-badge-tag">{badge}</span>}
-      <div className="card-corner" style={{ color }}>
-        {rankSpan(m.rankPx, highlightRank)}
-        <span
-          style={{
-            marginTop: 1,
-            display: 'inline-flex',
-            padding: highlightSuit ? 2 : 0,
-            borderRadius: highlightSuit ? 6 : 0,
-            background: highlightSuit ? 'rgba(92, 164, 245, 0.28)' : undefined,
-            outline: highlightSuit ? '2px solid #2563eb' : undefined,
-          }}
-        >
+      <div className="card-three-zone" style={{ color }}>
+        <div className="card-corner-inline">
+          {rankSpan(m.rankPx, highlightRank)}
+          <span
+            style={{
+              display: 'inline-flex',
+              padding: highlightSuit ? 2 : 0,
+              borderRadius: highlightSuit ? 5 : 0,
+              background: highlightSuit ? 'rgba(92, 164, 245, 0.25)' : undefined,
+              outline: highlightSuit ? '2px solid #2563eb' : undefined,
+            }}
+          >
+            <SuitIcon suit={card.suit} size={m.cornerSuit} color={color} />
+          </span>
+        </div>
+
+        <div className="card-middle-emblem">
+          <span
+            style={{
+              display: 'inline-flex',
+              padding: highlightSuit ? 6 : 0,
+              borderRadius: highlightSuit ? 999 : 0,
+              background: highlightSuit ? 'rgba(92, 164, 245, 0.2)' : undefined,
+              outline: highlightSuit ? '2.5px solid #2563eb' : undefined,
+            }}
+          >
+            <SuitIcon suit={card.suit} size={m.centerSuit} color={color} />
+          </span>
+        </div>
+
+        <div className="card-corner-inline card-corner-bottom-inline" aria-hidden="true">
+          {rankSpan(m.rankPx, false)}
           <SuitIcon suit={card.suit} size={m.cornerSuit} color={color} />
-        </span>
-      </div>
-
-      <div className="card-center-suit">
-        <span
-          style={{
-            display: 'inline-flex',
-            padding: highlightSuit ? 8 : 0,
-            borderRadius: highlightSuit ? 999 : 0,
-            background: highlightSuit ? 'rgba(92, 164, 245, 0.22)' : undefined,
-            outline: highlightSuit ? '3px solid #2563eb' : undefined,
-          }}
-        >
-          <SuitIcon suit={card.suit} size={m.centerSuit} color={color} />
-        </span>
-      </div>
-
-      <div className="card-corner card-corner-bottom" style={{ color }}>
-        {rankSpan(m.rankPx, false)}
-        <SuitIcon suit={card.suit} size={m.cornerSuit} color={color} />
+        </div>
       </div>
     </>
   );

@@ -1,6 +1,15 @@
 import React from 'react';
 import { DrillCategory, MistakePatternSummary, parseCard } from '@poker-zero/poker-engine';
-import { ArrowRight, Compass, Dumbbell, PlayCircle, RotateCcw, Target } from 'lucide-react';
+import {
+  ArrowRight,
+  BookOpen,
+  Calculator,
+  Compass,
+  Dumbbell,
+  PlayCircle,
+  RotateCcw,
+  Target,
+} from 'lucide-react';
 import { ResumeState } from '../api';
 import { PlayingCard } from './PlayingCard';
 
@@ -15,6 +24,8 @@ interface WelcomeScreenProps {
   onLaunchMistakeDrill: (category: DrillCategory, focusTag?: string) => void;
   onStartWouldYouCall: () => void;
   onStartQuickTable: () => void;
+  onOpenStudyGuide: () => void;
+  onOpenOddsLab: () => void;
 }
 
 export const WelcomeScreen: React.FC<WelcomeScreenProps> = ({
@@ -28,6 +39,8 @@ export const WelcomeScreen: React.FC<WelcomeScreenProps> = ({
   onLaunchMistakeDrill,
   onStartWouldYouCall,
   onStartQuickTable,
+  onOpenStudyGuide,
+  onOpenOddsLab,
 }) => {
   const isReturning = resumeState.hasStarted && resumeState.routeKey !== 'welcome';
   const topPattern = mistakePatterns[0] ?? null;
@@ -40,18 +53,10 @@ export const WelcomeScreen: React.FC<WelcomeScreenProps> = ({
 
   return (
     <div className="welcome-wrap">
-      <div
-        className="panel welcome-hero stack-md"
-        style={{
-          background:
-            'radial-gradient(circle at top right, rgba(25, 93, 68, 0.34), transparent 62%), var(--bg-surface)',
-        }}
-      >
+      <div className="panel welcome-hero stack-md">
         <div className="welcome-hero-grid">
           <div className="stack-sm" style={{ flex: '1 1 320px' }}>
-            <span className="badge badge-gold" style={{ width: 'fit-content' }}>
-              No-Limit Texas Hold’em · Beginner First
-            </span>
+            <span className="section-eyebrow">No-Limit Texas Hold’em · Private Study Table</span>
 
             {!isReturning ? (
               <>
@@ -75,7 +80,7 @@ export const WelcomeScreen: React.FC<WelcomeScreenProps> = ({
               </>
             ) : (
               <>
-                <h1 className="welcome-title">Welcome back to the table.</h1>
+                <h1 className="welcome-title">Back at the table.</h1>
                 <p className="welcome-sub" data-testid="welcome-resume-location">
                   Picked up where you left off: <strong>{resumeState.label}</strong>
                 </p>
@@ -118,14 +123,47 @@ export const WelcomeScreen: React.FC<WelcomeScreenProps> = ({
           </div>
 
           <div className="welcome-cards-preview" aria-hidden="true">
-            <div style={{ transform: 'rotate(-7deg)' }}>
-              <PlayingCard card={parseCard('8h')} size="md" fourColor={fourColor} highlighted />
-            </div>
-            <div style={{ transform: 'rotate(6deg) translateY(8px)' }}>
-              <PlayingCard card={parseCard('8c')} size="md" fourColor={fourColor} />
-            </div>
+            <PlayingCard card={parseCard('8h')} size="md" fourColor={fourColor} highlighted />
+            <PlayingCard card={parseCard('8c')} size="md" fourColor={fourColor} />
           </div>
         </div>
+      </div>
+
+      {/* Commute Study & Math Quick Strip (Position, Fold/Call/Raise, Odds & EV Lab) */}
+      <div className="welcome-quick-grid">
+        <button
+          type="button"
+          className="welcome-quick-tile"
+          onClick={onOpenStudyGuide}
+          data-testid="welcome-study-guide-btn"
+        >
+          <div className="row-between">
+            <span className="section-eyebrow">
+              <BookOpen size={13} style={{ verticalAlign: 'middle', marginRight: 5 }} />
+              Playbook
+            </span>
+            <ArrowRight size={15} color="var(--text-muted)" />
+          </div>
+          <strong>Position &amp; Fold / Call / Raise</strong>
+          <span>Learn where you sit, turn order, and the 4-step decision checklist.</span>
+        </button>
+
+        <button
+          type="button"
+          className="welcome-quick-tile"
+          onClick={onOpenOddsLab}
+          data-testid="welcome-odds-lab-btn"
+        >
+          <div className="row-between">
+            <span className="section-eyebrow">
+              <Calculator size={13} style={{ verticalAlign: 'middle', marginRight: 5 }} />
+              Odds Lab
+            </span>
+            <ArrowRight size={15} color="var(--text-muted)" />
+          </div>
+          <strong>Draw Hit %, Call EV &amp; Bet Sizing</strong>
+          <span>Practice outs, Rule of 4 &amp; 2, call pricing, and bluff fold equity.</span>
+        </button>
       </div>
 
       {/* Returning-player Mistake-Driven 3-Minute Drill Card (grounded in saved attempts) */}
@@ -153,11 +191,11 @@ export const WelcomeScreen: React.FC<WelcomeScreenProps> = ({
         </div>
       )}
 
-      {/* Discoverable "Would you call?" Decision-Making Card — shown only for returning/graduated players so first-hand stays pure! */}
+      {/* Discoverable "Would you call?" Decision-Making Card — shown for returning players */}
       {isReturning && (handsPlayed > 0 || lessonsCompleted > 0 || resumeState.hasStarted) && (
         <div
           className="panel-subtle row-between"
-          style={{ borderColor: 'rgba(235, 178, 68, 0.35)' }}
+          style={{ borderColor: 'rgba(217, 164, 65, 0.35)' }}
           data-testid="welcome-would-you-call-card"
         >
           <div className="stack-sm" style={{ gap: 2, flex: '1 1 220px' }}>

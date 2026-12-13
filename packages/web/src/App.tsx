@@ -2,6 +2,7 @@ import React, { useCallback, useEffect, useState } from 'react';
 import { DecisionExerciseType, DrillCategory } from '@poker-zero/poker-engine';
 import {
   BookOpen,
+  Calculator,
   Dumbbell,
   GraduationCap,
   HelpCircle,
@@ -17,12 +18,14 @@ import { FirstSessionLesson } from './components/FirstSessionLesson';
 import { GlossaryProvider } from './components/GlossaryTerm';
 import { HandReferenceDrawer } from './components/HandReferenceDrawer';
 import { HandWorkshop } from './components/HandWorkshop';
+import { OddsEvLabView } from './components/OddsEvLabView';
+import { OddsLabTab, PokerStudyGuideView } from './components/PokerStudyGuideView';
 import { PokerTableView } from './components/PokerTableView';
 import { ReviewView } from './components/ReviewView';
 import { WelcomeScreen } from './components/WelcomeScreen';
 
-type MainSection = 'welcome' | 'learn' | 'play' | 'drills' | 'review';
-type LearnSubSection = 'first_session' | 'hand_workshop' | 'beyond_rules';
+type MainSection = 'welcome' | 'learn' | 'play' | 'odds' | 'drills' | 'review';
+type LearnSubSection = 'first_session' | 'hand_workshop' | 'study_guide' | 'beyond_rules';
 
 export const App: React.FC = () => {
   const [boot, setBoot] = useState<BootstrapData | null>(null);
@@ -30,6 +33,7 @@ export const App: React.FC = () => {
 
   const [section, setSection] = useState<MainSection>('welcome');
   const [learnSub, setLearnSub] = useState<LearnSubSection>('first_session');
+  const [oddsLabTab, setOddsLabTab] = useState<OddsLabTab>('draws');
   const [activeTableId, setActiveTableId] = useState<string>('guided-main');
   const [activeTableMode, setActiveTableMode] = useState<'guided' | 'independent' | 'branched'>('guided');
   const [reviewHandId, setReviewHandId] = useState<string | null>(null);
@@ -60,8 +64,6 @@ export const App: React.FC = () => {
   useEffect(() => {
     loadBootstrap().then((data) => {
       if (!data) return;
-      // First-time user lands directly on Welcome with "I've never played".
-      // Returning user also sees Welcome with one-click "Resume: <exact spot>" OR can click any top tab.
       setSection('welcome');
     });
   }, [loadBootstrap]);
@@ -148,6 +150,7 @@ export const App: React.FC = () => {
     }
     setSection('learn');
     if (rs.routeKey === 'hand_workshop') setLearnSub('hand_workshop');
+    else if (rs.routeKey === 'study_guide') setLearnSub('study_guide');
     else if (rs.routeKey.startsWith('beyond_')) setLearnSub('beyond_rules');
     else setLearnSub('first_session');
   };
@@ -197,7 +200,7 @@ export const App: React.FC = () => {
   return (
     <GlossaryProvider>
       <div className={`app-shell ${settings.reducedMotion ? 'reduced-motion' : ''}`}>
-        {/* Top Bar */}
+        {/* Top Bar (Nav stays inline on desktop, docks cleanly at bottom on iPhone!) */}
         <header className="topbar">
           <button
             type="button"
@@ -218,7 +221,7 @@ export const App: React.FC = () => {
               onClick={() => setSection('learn')}
               data-testid="nav-learn"
             >
-              <GraduationCap size={16} /> Learn
+              <GraduationCap size={17} /> <span>Learn</span>
             </button>
             <button
               type="button"
@@ -226,7 +229,15 @@ export const App: React.FC = () => {
               onClick={() => setSection('play')}
               data-testid="nav-play"
             >
-              <Play size={16} /> Play
+              <Play size={17} /> <span>Play</span>
+            </button>
+            <button
+              type="button"
+              className={`nav-tab ${section === 'odds' ? 'active' : ''}`}
+              onClick={() => setSection('odds')}
+              data-testid="nav-odds"
+            >
+              <Calculator size={17} /> <span>Odds</span>
             </button>
             <button
               type="button"
@@ -234,7 +245,7 @@ export const App: React.FC = () => {
               onClick={() => setSection('drills')}
               data-testid="nav-drills"
             >
-              <Dumbbell size={16} /> Drills
+              <Dumbbell size={17} /> <span>Drills</span>
             </button>
             <button
               type="button"
@@ -245,7 +256,7 @@ export const App: React.FC = () => {
               }}
               data-testid="nav-review"
             >
-              <History size={16} /> Review
+              <History size={17} /> <span>Review</span>
             </button>
           </nav>
 
@@ -258,7 +269,7 @@ export const App: React.FC = () => {
               title="Open Hand Ranking Reference (?)"
             >
               <BookOpen size={15} color="var(--accent-gold)" />
-              Hand Reference
+              <span className="hand-ref-label">Hands</span>
               <span className="kbd">?</span>
             </button>
             <button
@@ -284,7 +295,7 @@ export const App: React.FC = () => {
           >
             <div className="glossary-popover-card stack-md" onClick={(e) => e.stopPropagation()}>
               <div className="row-between">
-                <h3 style={{ fontSize: 20 }}>Display & Table Preferences</h3>
+                <h3 style={{ fontSize: 20 }}>Display &amp; Table Preferences</h3>
                 <button
                   type="button"
                   className="btn btn-ghost btn-sm"
@@ -321,7 +332,7 @@ export const App: React.FC = () => {
               </label>
               <div style={{ fontSize: 12.5, color: 'var(--text-muted)' }}>
                 <HelpCircle size={13} style={{ verticalAlign: 'middle', marginRight: 4 }} />
-                Preferences are saved locally in SQLite ({boot.dbPath}).
+                Preferences are saved locally ({boot.dbPath}).
               </div>
             </div>
           </div>
@@ -351,19 +362,27 @@ export const App: React.FC = () => {
                 setActiveTableMode('guided');
                 setSection('play');
               }}
+              onOpenStudyGuide={() => {
+                setLearnSub('study_guide');
+                setSection('learn');
+              }}
+              onOpenOddsLab={() => {
+                setOddsLabTab('draws');
+                setSection('odds');
+              }}
             />
           )}
 
           {section === 'learn' && (
             <div className="stack-md">
-              <div className="row-wrap" style={{ justifyContent: 'center', gap: 8 }}>
+              <div className="learn-sub-strip">
                 <button
                   type="button"
                   className={`btn btn-sm ${learnSub === 'first_session' ? 'btn-primary' : ''}`}
                   onClick={() => setLearnSub('first_session')}
                   data-testid="learn-sub-first-session"
                 >
-                  1. First Session (Cards & First Pair)
+                  1. First Session
                 </button>
                 <button
                   type="button"
@@ -371,7 +390,15 @@ export const App: React.FC = () => {
                   onClick={() => setLearnSub('hand_workshop')}
                   data-testid="learn-sub-workshop"
                 >
-                  2. Hand Workshop (All 10 Hands & Best 5)
+                  2. Hand Workshop
+                </button>
+                <button
+                  type="button"
+                  className={`btn btn-sm ${learnSub === 'study_guide' ? 'btn-primary' : ''}`}
+                  onClick={() => setLearnSub('study_guide')}
+                  data-testid="learn-sub-study-guide"
+                >
+                  3. Position &amp; F/C/R Guide
                 </button>
                 <button
                   type="button"
@@ -379,7 +406,7 @@ export const App: React.FC = () => {
                   onClick={() => setLearnSub('beyond_rules')}
                   data-testid="learn-sub-beyond"
                 >
-                  3. Beyond the Rules (Strategy & Live $1/$2)
+                  4. Beyond Rules &amp; Live $1/$2
                 </button>
               </div>
 
@@ -402,6 +429,22 @@ export const App: React.FC = () => {
                   speakCards={settings.speakCards}
                   onProgressSaved={handleLessonProgressSaved}
                   onStartGuidedRound={() => {
+                    setActiveTableId('guided-main');
+                    setActiveTableMode('guided');
+                    setSection('play');
+                  }}
+                />
+              )}
+
+              {learnSub === 'study_guide' && (
+                <PokerStudyGuideView
+                  lessonProgress={boot.lessonProgress}
+                  onProgressSaved={handleLessonProgressSaved}
+                  onOpenOddsLab={(tab) => {
+                    setOddsLabTab(tab);
+                    setSection('odds');
+                  }}
+                  onGoToTable={() => {
                     setActiveTableId('guided-main');
                     setActiveTableMode('guided');
                     setSection('play');
@@ -433,6 +476,27 @@ export const App: React.FC = () => {
                 setSection('review');
               }}
               onOpenHandReference={() => setHandRefOpen(true)}
+            />
+          )}
+
+          {section === 'odds' && (
+            <OddsEvLabView
+              key={oddsLabTab}
+              initialTab={oddsLabTab}
+              fourColor={settings.fourColorDeck}
+              speakCards={settings.speakCards}
+              onAttemptRecorded={() => {
+                loadBootstrap().catch(() => {});
+              }}
+              onOpenStudyGuide={() => {
+                setLearnSub('study_guide');
+                setSection('learn');
+              }}
+              onGoToTable={() => {
+                setActiveTableId('guided-main');
+                setActiveTableMode('guided');
+                setSection('play');
+              }}
             />
           )}
 

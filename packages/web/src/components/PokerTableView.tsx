@@ -3,6 +3,8 @@ import {
   GUIDED_TABLE_SCENARIOS,
   ProgressiveHints,
   ShowdownComparisonBreakdown,
+  analyzeDraws,
+  calculateCallBreakEvenPct,
   describeCardPlain,
   explainShowdownComparison,
   getRaisePreview,
@@ -58,6 +60,62 @@ const QUICK_REASONS = [
 function formatCompactStack(n: number): string {
   if (n >= 100000) return `${(n / 1000).toFixed(1)}k`;
   return n.toLocaleString();
+}
+
+function describeSeatPosition(
+  posLabel: string,
+  seatCount: number,
+  street: string,
+): { shortCue: string; detail: string } {
+  const norm = posLabel.toUpperCase();
+  if (seatCount <= 2) {
+    if (norm.includes('BTN') || norm.includes('SB')) {
+      return {
+        shortCue: street === 'preflop' ? 'BTN · 1st pre, Last post' : 'BTN · Acts Last',
+        detail:
+          'In 2-player poker, the Button acts first preflop and LAST on the Flop, Turn, and River — see your opponent act before deciding!',
+      };
+    }
+    return {
+      shortCue: street === 'preflop' ? 'BB · Last pre, 1st post' : 'BB · Acts First',
+      detail:
+        'You close preflop action in the Big Blind, then act FIRST on every postflop street — favor solid pairs & strong draws.',
+    };
+  }
+  if (norm.includes('BTN')) {
+    return {
+      shortCue: 'BTN · Acts Last Postflop',
+      detail: 'Best seat at the table! You act LAST on the Flop, Turn, and River — play wider and control the pot.',
+    };
+  }
+  if (norm.includes('CO')) {
+    return {
+      shortCue: 'CO · Late Position',
+      detail: 'Strong late seat — only the Button acts behind you. Good spot to raise when early seats fold.',
+    };
+  }
+  if (norm.includes('HJ')) {
+    return {
+      shortCue: 'HJ · Middle Position',
+      detail: 'Middle seat — stick to solid pairs, suited aces, and strong broadways.',
+    };
+  }
+  if (norm.includes('UTG')) {
+    return {
+      shortCue: 'UTG · 1st Preflop (Tight)',
+      detail: 'Hardest preflop seat: 5 players act behind you. Play tight (top ~15%) and fold borderline hands like K-J offsuit.',
+    };
+  }
+  if (norm.includes('SB')) {
+    return {
+      shortCue: 'SB · 1st Postflop (Careful)',
+      detail: 'You act FIRST on Flop, Turn, and River. Avoid calling weak hands just because you already posted half a blind.',
+    };
+  }
+  return {
+    shortCue: 'BB · Last Pre, 2nd Post',
+    detail: 'You already posted 1 BB and close preflop action, then act early after the flop.',
+  };
 }
 
 function formatOpponentActionText(
@@ -825,8 +883,12 @@ export const PokerTableView: React.FC<PokerTableViewProps> = ({
                       </span>
                     )}
                     <strong style={{ fontSize: 13.5 }}>You</strong>
-                    <span className="badge badge-emerald mono" style={{ fontSize: 10.5, padding: '1px 7px' }}>
-                      {hero.positionLabel}
+                    <span
+                      className="badge badge-emerald mono"
+                      style={{ fontSize: 10.5, padding: '1px 7px' }}
+                      data-testid="hero-position-cue"
+                    >
+                      {describeSeatPosition(hero.positionLabel, table.players.length, table.street).shortCue}
                     </span>
                     {!table.isComplete && table.hud.isHeroTurn && (
                       <span className="badge badge-gold" style={{ fontSize: 10.5, padding: '1px 7px' }}>
@@ -1206,23 +1268,64 @@ export const PokerTableView: React.FC<PokerTableViewProps> = ({
                 </button>
               </div>
 
-              <div className="stack-sm">
-                <div className="panel-subtle">
-                  <div style={{ fontSize: 11, color: 'var(--text-muted)', textTransform: 'uppercase' }}>
-                    1. What do I hold?
-                  </div>
-                  <strong style={{ fontSize: 15, color: 'var(--accent-gold)' }}>{table.hud.holdingHeadline}</strong>
-                  <div style={{ fontSize: 13, color: 'var(--text-secondary)', marginTop: 2 }}>
-                    {table.hud.holdingDetail}
-                  </div>
-                </div>
-                <div className="panel-subtle">
-                  <div style={{ fontSize: 11, color: 'var(--text-muted)', textTransform: 'uppercase' }}>
-                    2. Turn & Cost
-                  </div>
-                  <strong style={{ fontSize: 14 }}>{table.hud.whoseTurnLabel}</strong>
-                  <div style={{ fontSize: 13, color: 'var(--text-secondary)' }}>{table.hud.costSummary}</div>
-                </div>
+              <div className="stack-sm" data-testid="table-four-step-coach">
+                {(() => {
+                  const posInfo = describeSeatPosition(hero.positionLabel, table.players.length, table.street);
+                  const liveDraws =
+                    hero.visibleHoleCards && (table.board.length === 3 || table.board.length === 4)
+                      ? analyzeDraws(hero.visibleHoleCards, table.board)
+                      : null;
+                  const unseen = 52 - (2 + table.board.length);
+                  const drawOuts = liveDraws ? liveDraws.combinedDrawOuts.length : 0;
+                  const drawNextPct = liveDraws ? liveDraws.nextCardHitPct : 0;
+                  const bePct =
+                    legal && legal.callAmount > 0
+                      ? calculateCallBreakEvenPct(legal.callAmount, table.pot)
+                      : 0;
+                  return (
+                    <>
+                      <div className="panel-subtle">
+                        <div style={{ fontSize: 11, color: 'var(--text-muted)', textTransform: 'uppercase' }}>
+                          1. Hand &amp; Draws
+                        </div>
+                        <strong style={{ fontSize: 15, color: 'var(--accent-gold)' }}>{table.hud.holdingHeadline}</strong>
+                        <div style={{ fontSize: 13, color: 'var(--text-secondary)', marginTop: 2 }}>
+                          {table.hud.holdingDetail}
+                        </div>
+                        {drawOuts > 0 && (
+                          <div style={{ fontSize: 12.5, color: 'var(--accent-emerald)', marginTop: 4 }}>
+                            Live draw: <strong>{drawOuts} outs</strong> (~{drawNextPct}% next card · Rule of 2: ~{drawOuts * 2}%)
+                          </div>
+                        )}
+                      </div>
+                      <div className="panel-subtle">
+                        <div style={{ fontSize: 11, color: 'var(--text-muted)', textTransform: 'uppercase' }}>
+                          2. Your Seat &amp; Turn Order
+                        </div>
+                        <strong style={{ fontSize: 14 }}>{posInfo.shortCue}</strong>
+                        <div style={{ fontSize: 12.5, color: 'var(--text-secondary)', marginTop: 2 }}>
+                          {posInfo.detail}
+                        </div>
+                      </div>
+                      <div className="panel-subtle">
+                        <div style={{ fontSize: 11, color: 'var(--text-muted)', textTransform: 'uppercase' }}>
+                          3. Price &amp; Pot Odds
+                        </div>
+                        <strong style={{ fontSize: 14 }}>{table.hud.whoseTurnLabel}</strong>
+                        <div style={{ fontSize: 13, color: 'var(--text-secondary)' }}>{table.hud.costSummary}</div>
+                        {legal && legal.callAmount > 0 ? (
+                          <div style={{ fontSize: 12.5, color: 'var(--accent-gold)', marginTop: 3 }}>
+                            Break-even to call: <strong>{bePct}%</strong> ({legal.callAmount} ÷ {table.pot + legal.callAmount} final pot)
+                          </div>
+                        ) : (
+                          <div style={{ fontSize: 12.5, color: 'var(--accent-emerald)', marginTop: 3 }}>
+                            No bet to face — checking is free (0 chips).
+                          </div>
+                        )}
+                      </div>
+                    </>
+                  );
+                })()}
               </div>
 
               {!table.isComplete && table.hud.isHeroTurn && (
@@ -1493,14 +1596,58 @@ export const PokerTableView: React.FC<PokerTableViewProps> = ({
               </button>
             </div>
 
-            <div className="panel-subtle stack-sm">
-              <div style={{ fontSize: 11.5, color: 'var(--text-muted)', textTransform: 'uppercase' }}>
-                What you hold right now
-              </div>
-              <strong style={{ fontSize: 16, color: 'var(--accent-gold)' }}>{table.hud.holdingHeadline}</strong>
-              <div style={{ fontSize: 13.5, color: 'var(--text-secondary)' }}>{table.hud.holdingDetail}</div>
-              <div style={{ fontSize: 13 }}>{table.hud.costSummary}</div>
-            </div>
+            {(() => {
+              const posInfo = describeSeatPosition(hero.positionLabel, table.players.length, table.street);
+              const liveDraws =
+                hero.visibleHoleCards && (table.board.length === 3 || table.board.length === 4)
+                  ? analyzeDraws(hero.visibleHoleCards, table.board)
+                  : null;
+              const unseen = 52 - (2 + table.board.length);
+              const drawOuts = liveDraws ? liveDraws.combinedDrawOuts.length : 0;
+              const drawNextPct = liveDraws ? liveDraws.nextCardHitPct : 0;
+              const bePct =
+                legal && legal.callAmount > 0
+                  ? calculateCallBreakEvenPct(legal.callAmount, table.pot)
+                  : 0;
+              return (
+                <div className="stack-sm" data-testid="mobile-four-step-coach">
+                  <div className="panel-subtle stack-xs">
+                    <div style={{ fontSize: 11, color: 'var(--text-muted)', textTransform: 'uppercase' }}>
+                      1. Hand &amp; Draws
+                    </div>
+                    <strong style={{ fontSize: 16, color: 'var(--accent-gold)' }}>{table.hud.holdingHeadline}</strong>
+                    <div style={{ fontSize: 13.5, color: 'var(--text-secondary)' }}>{table.hud.holdingDetail}</div>
+                    {drawOuts > 0 && (
+                      <div style={{ fontSize: 13, color: 'var(--accent-emerald)' }}>
+                        Draw: <strong>{drawOuts} outs</strong> (~{drawNextPct}% next card · Rule of 2: ~{drawOuts * 2}%)
+                      </div>
+                    )}
+                  </div>
+                  <div className="panel-subtle stack-xs">
+                    <div style={{ fontSize: 11, color: 'var(--text-muted)', textTransform: 'uppercase' }}>
+                      2. Your Seat ({posInfo.shortCue})
+                    </div>
+                    <div style={{ fontSize: 13, color: 'var(--text-secondary)' }}>{posInfo.detail}</div>
+                  </div>
+                  <div className="panel-subtle stack-xs">
+                    <div style={{ fontSize: 11, color: 'var(--text-muted)', textTransform: 'uppercase' }}>
+                      3. Price &amp; Action Guide
+                    </div>
+                    <div style={{ fontSize: 13 }}>{table.hud.costSummary}</div>
+                    {legal && legal.callAmount > 0 ? (
+                      <div style={{ fontSize: 13, color: 'var(--accent-gold)' }}>
+                        Need <strong>{bePct}%</strong> win/hit rate to break even ({legal.callAmount} ÷{' '}
+                        {table.pot + legal.callAmount}). Call if your hand + draws beat {bePct}%, Raise for value or semi-bluff, Fold weak misses.
+                      </div>
+                    ) : (
+                      <div style={{ fontSize: 13, color: 'var(--accent-emerald)' }}>
+                        Free to check! Bet for value with strong pairs+, or check to control the pot / see a free card.
+                      </div>
+                    )}
+                  </div>
+                </div>
+              );
+            })()}
 
             {hints && hintTier >= 1 && (
               <div className="callout callout-gold stack-sm" style={{ fontSize: 13.5 }} data-testid="progressive-hint-box">
