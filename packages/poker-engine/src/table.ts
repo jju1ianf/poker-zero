@@ -543,7 +543,7 @@ function resolveFoldWin(state: TableState): TableState {
     endedBy: 'fold',
     pots: [payout],
     showdownHands: [],
-    summary: `${winner.name} wins ${potAmount} chips because everyone else folded (no cards need to be shown).`,
+    summary: `${winner.name === 'You' ? 'You win' : `${winner.name} wins`} ${potAmount} chips because everyone else folded (no cards need to be shown).`,
   };
   assertChipConservation(state);
   return state;
@@ -663,7 +663,7 @@ function resolveShowdown(state: TableState): TableState {
     summary = `Split pot! ${names} tie with ${mainPot.winningHandDescription} and split ${mainPot.potAmount} chips.`;
   } else {
     const w = state.players[mainPot.winnerSeats[0]];
-    summary = `${w.name} wins ${mainPot.potAmount} chips with ${mainPot.winningHandDescription}.`;
+    summary = `${w.name === 'You' ? 'You win' : `${w.name} wins`} ${mainPot.potAmount} chips with ${mainPot.winningHandDescription}.`;
   }
   if (potPayouts.length > 1) {
     summary += ` (${potPayouts.length} pots awarded including side pots.)`;

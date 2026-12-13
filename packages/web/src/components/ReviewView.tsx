@@ -23,9 +23,11 @@ import {
   ClientTableView,
   DecisionAttemptClient,
   DecisionPracticeSummaryResponse,
+  PreOutcomeDecisionRecord,
   ReplayResponse,
   SavedHandListItem,
   api,
+  preOutcomeStore,
 } from '../api';
 import { PlayingCard } from './PlayingCard';
 
@@ -69,6 +71,7 @@ export const ReviewView: React.FC<ReviewViewProps> = ({
   const [noteSavedMsg, setNoteSavedMsg] = useState<string | null>(null);
 
   const [analytics, setAnalytics] = useState<AnalyticsResponse | null>(null);
+  const [preOutcomeList, setPreOutcomeList] = useState<PreOutcomeDecisionRecord[]>(() => preOutcomeStore.list());
   const [backupStatus, setBackupStatus] = useState<string | null>(null);
   const [importText, setImportText] = useState('');
 
@@ -96,6 +99,7 @@ export const ReviewView: React.FC<ReviewViewProps> = ({
   useEffect(() => {
     loadHands().catch(() => {});
     loadAnalytics().catch(() => {});
+    setPreOutcomeList(preOutcomeStore.list());
   }, [loadHands, loadAnalytics]);
 
   useEffect(() => {
@@ -554,6 +558,79 @@ export const ReviewView: React.FC<ReviewViewProps> = ({
       {/* TAB: DECISION PRACTICE REVIEW, 3 METRICS & CALIBRATION */}
       {subTab === 'decisions' && dpSummary && (
         <div className="stack-lg" data-testid="review-decisions-panel">
+          {/* Saved Pre-Outcome Decisions (Hidden Result Until Tapped; Preserves Original + Revised!) */}
+          {preOutcomeList.length > 0 && (
+            <div className="panel stack-md" data-testid="review-preoutcome-list">
+              <div className="row-between">
+                <strong style={{ fontSize: 17 }}>Saved Decisions (Review Before Outcome)</strong>
+                <span className="badge badge-gold mono">{preOutcomeList.length} saved</span>
+              </div>
+              {preOutcomeList.map((rec) => (
+                <div key={rec.id} className="panel-subtle stack-sm">
+                  <div className="row-between">
+                    <div className="card-row" style={{ gap: 4 }}>
+                      {rec.heroHoleCards.map((c) => (
+                        <PlayingCard key={c.id} card={c} size="xs" fourColor={fourColor} highlighted />
+                      ))}
+                      {rec.board.map((c) => (
+                        <PlayingCard key={c.id} card={c} size="xs" fourColor={fourColor} />
+                      ))}
+                    </div>
+                    <span className="badge badge-gold mono">
+                      Pot {rec.potBeforeCall} · Call {rec.callCost}
+                    </span>
+                  </div>
+                  <div style={{ fontSize: 13 }}>{rec.opponentSummary}</div>
+                  <div style={{ fontSize: 13, color: 'var(--text-secondary)' }}>
+                    Original: <strong>{rec.originalAction.toUpperCase()}</strong> ({rec.originalEstimateOutOf10}/10 · {rec.originalReason})
+                    {rec.revisedAssessment && (
+                      <>
+                        {' · '}Revised: <strong>{rec.revisedAssessment.revisedAction.toUpperCase()}</strong> (
+                        {rec.revisedAssessment.revisedEstimateOutOf10}/10)
+                      </>
+                    )}
+                  </div>
+                  {!rec.revealed ? (
+                    <div className="row-wrap" style={{ gap: 8 }}>
+                      <button
+                        type="button"
+                        className="btn btn-sm"
+                        onClick={() => {
+                          const flipped = rec.originalAction === 'call' ? 'fold' : 'call';
+                          setPreOutcomeList(
+                            preOutcomeStore.update(rec.id, {
+                              revisedAssessment: {
+                                revisedAction: flipped,
+                                revisedEstimateOutOf10: rec.originalEstimateOutOf10,
+                                revisedAt: new Date().toISOString(),
+                              },
+                            }),
+                          );
+                        }}
+                      >
+                        Change view to {rec.originalAction === 'call' ? 'Fold' : 'Call'}
+                      </button>
+                      <button
+                        type="button"
+                        className="btn btn-primary btn-sm"
+                        onClick={() =>
+                          setPreOutcomeList(preOutcomeStore.update(rec.id, { revealed: true }))
+                        }
+                        data-testid={`review-reveal-${rec.id}`}
+                      >
+                        <Eye size={14} /> Reveal result
+                      </button>
+                    </div>
+                  ) : (
+                    <div className="callout callout-emerald" style={{ fontSize: 13 }}>
+                      <strong>Revealed:</strong> {rec.outcomeSummary ?? 'See full hand in Hand Replayer.'}
+                    </div>
+                  )}
+                </div>
+              ))}
+            </div>
+          )}
+
           {/* Three Separate Improvement Metrics */}
           <div className="grid-2" style={{ gridTemplateColumns: 'repeat(auto-fit, minmax(240px, 1fr))' }}>
             <div className="panel-subtle stack-sm">

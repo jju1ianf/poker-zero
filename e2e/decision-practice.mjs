@@ -75,10 +75,11 @@ try {
     if (msg.type() === 'error') consoleErrors.push(msg.text());
   });
 
-  // 1. Welcome screen keeps beginner button AND offers optional Decision Practice
+  // 1. Welcome screen keeps beginner button clean; Decision Practice is discoverable under Drills
   await page.goto(baseUrl, { waitUntil: 'networkidle' });
   await page.getByTestId('start-never-played').waitFor({ state: 'visible' });
-  await page.getByTestId('welcome-decision-practice-btn').click();
+  await page.getByTestId('nav-drills').click();
+  await page.getByTestId('launch-decision-practice-btn').click();
   await page.getByTestId('decision-practice-root').waitFor({ state: 'visible' });
   console.log('✓ 1. Opened Decision Practice directly onto card table');
 

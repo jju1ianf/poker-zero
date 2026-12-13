@@ -740,3 +740,277 @@ export function analyzeDraws(holeCards: readonly Card[], board: readonly Card[])
     summary,
   };
 }
+
+export interface ShowdownComparisonStep {
+  id: string;
+  badge: string;
+  title: string;
+  detail: string;
+  highlightCardIdsBySeat: Record<number, string[]>;
+  highlightBoardCardIds: string[];
+  decidedHere: boolean;
+}
+
+export interface ShowdownComparisonBreakdown {
+  headline: string;
+  isSplit: boolean;
+  isPlayingTheBoard: boolean;
+  winnerSeats: number[];
+  steps: ShowdownComparisonStep[];
+}
+
+export interface ShowdownHandInput {
+  seat: number;
+  playerName: string;
+  holeCards: [Card, Card];
+  bestFive: EvaluatedHand;
+  totalWon: number;
+}
+
+/**
+ * Builds a step-by-step teaching comparison for a showdown in exact poker tie-break order:
+ * 1) Best five vs. unused cards (highlighting "playing the board" when all 5 come from the board)
+ * 2) Hand category rank (e.g. Two Pair beats One Pair)
+ * 3) Primary rank (e.g. Pair of Kings vs. Pair of Eights; higher pair first for Two Pair)
+ * 4) Secondary rank (lower pair for Two Pair / Full House)
+ * 5) Kicker comparison (only when still tied!) or Split Pot (exact equal best five)
+ */
+export function explainShowdownComparison(
+  board: readonly Card[],
+  showdownHands: readonly ShowdownHandInput[],
+): ShowdownComparisonBreakdown {
+  if (showdownHands.length === 0) {
+    return {
+      headline: 'No showdown hands to compare.',
+      isSplit: false,
+      isPlayingTheBoard: false,
+      winnerSeats: [],
+      steps: [],
+    };
+  }
+
+  const boardIds = new Set(board.map((c) => c.id));
+  const sorted = [...showdownHands].sort((a, b) => b.bestFive.score - a.bestFive.score);
+  const topScore = sorted[0].bestFive.score;
+  const winners = sorted.filter((h) => h.bestFive.score === topScore);
+  const winnerSeats = winners.map((w) => w.seat);
+  const isSplit = winners.length > 1;
+
+  const isPlayingTheBoard =
+    board.length === 5 &&
+    winners.every((w) => w.bestFive.cards.every((c) => boardIds.has(c.id)));
+
+  const makeSeatHighlights = (fn: (h: ShowdownHandInput) => string[]): Record<number, string[]> => {
+    const map: Record<number, string[]> = {};
+    for (const h of showdownHands) map[h.seat] = fn(h);
+    return map;
+  };
+
+  const steps: ShowdownComparisonStep[] = [];
+
+  // Step 1: Best 5 cards formed (and call out playing the board if applicable)
+  steps.push({
+    id: 'best-five',
+    badge: 'Step 1 · Best 5 Cards',
+    title: isPlayingTheBoard
+      ? 'Everyone is playing the five shared cards on the board'
+      : 'Each player makes their strongest 5-card hand from 7 cards',
+    detail: isPlayingTheBoard
+      ? `The 5 shared cards in the middle already form ${winners[0].bestFive.shortDescription} — neither player’s private cards can improve it, so both players share that exact hand.`
+      : sorted
+          .map((h) => {
+            const holeUsed = h.bestFive.cards.filter((c) => !boardIds.has(c.id)).length;
+            return `${h.playerName}: ${h.bestFive.shortDescription} (uses ${holeUsed} private + ${5 - holeUsed} shared)`;
+          })
+          .join(' · '),
+    highlightCardIdsBySeat: makeSeatHighlights((h) => h.bestFive.cards.map((c) => c.id)),
+    highlightBoardCardIds: board
+      .filter((b) => sorted.some((h) => h.bestFive.cards.some((c) => c.id === b.id)))
+      .map((b) => b.id),
+    decidedHere: false,
+  });
+
+  if (sorted.length === 1) {
+    const only = sorted[0];
+    return {
+      headline: `${only.playerName === 'You' ? 'You win' : `${only.playerName} wins`} with ${only.bestFive.shortDescription}.`,
+      isSplit: false,
+      isPlayingTheBoard,
+      winnerSeats,
+      steps,
+    };
+  }
+
+  const a = sorted[0];
+  const b = sorted[1];
+
+  // Step 2: Hand category comparison
+  if (a.bestFive.categoryRank !== b.bestFive.categoryRank) {
+    const aBoard = a.bestFive.makingCardIds.filter((id) => boardIds.has(id));
+    steps.push({
+      id: 'category-win',
+      badge: 'Step 2 · Hand Rank Decides It',
+      title: `${a.bestFive.label} beats ${b.bestFive.label}`,
+      detail: `${a.playerName === 'You' ? 'You hold' : `${a.playerName} holds`} ${a.bestFive.shortDescription}, which ranks higher on the hand chart than ${b.playerName === 'You' ? 'your' : `${b.playerName}’s`} ${b.bestFive.shortDescription}.`,
+      highlightCardIdsBySeat: makeSeatHighlights((h) => h.bestFive.makingCardIds),
+      highlightBoardCardIds: aBoard,
+      decidedHere: true,
+    });
+    return {
+      headline: `${a.playerName === 'You' ? 'You win' : `${a.playerName} wins`}: ${a.bestFive.label} beats ${b.bestFive.label}.`,
+      isSplit: false,
+      isPlayingTheBoard,
+      winnerSeats,
+      steps,
+    };
+  }
+
+  // Same hand category! Walk exact poker tie-break order.
+  const cat = a.bestFive.category;
+  const cardsOfRank = (h: ShowdownHandInput, r: number) =>
+    h.bestFive.cards.filter((c) => c.rank === r).map((c) => c.id);
+
+  if (cat === 'two_pair') {
+    const [aHigh, aLow, aKick] = a.bestFive.tiebreakers;
+    const [bHigh, bLow, bKick] = b.bestFive.tiebreakers;
+
+    // Higher pair first
+    steps.push({
+      id: 'two-pair-high',
+      badge: 'Step 2 · Compare Higher Pair First',
+      title:
+        aHigh !== bHigh
+          ? `Higher pair of ${rankPluralCapitalized(aHigh as Rank)} beats ${rankPluralCapitalized(bHigh as Rank)}`
+          : `Both players share a top pair of ${rankPluralCapitalized(aHigh as Rank)}`,
+      detail:
+        aHigh !== bHigh
+          ? `When both players have Two Pair, poker compares the higher pair first. ${a.playerName}’s ${rankPluralCapitalized(aHigh as Rank)} beat ${b.playerName}’s ${rankPluralCapitalized(bHigh as Rank)} immediately — lower pairs and kickers are not needed.`
+          : `Both players have ${rankPluralCapitalized(aHigh as Rank)} as their top pair, so we move to the lower pair next.`,
+      highlightCardIdsBySeat: makeSeatHighlights((h) => cardsOfRank(h, h.bestFive.tiebreakers[0])),
+      highlightBoardCardIds: board
+        .filter((c) => c.rank === aHigh || c.rank === bHigh)
+        .map((c) => c.id),
+      decidedHere: aHigh !== bHigh,
+    });
+
+    if (aHigh === bHigh) {
+      // Lower pair second
+      steps.push({
+        id: 'two-pair-low',
+        badge: 'Step 3 · Compare Lower Pair',
+        title:
+          aLow !== bLow
+            ? `Second pair of ${rankPluralCapitalized(aLow as Rank)} beats ${rankPluralCapitalized(bLow as Rank)}`
+            : `Both players also tie on the lower pair (${rankPluralCapitalized(aLow as Rank)})`,
+        detail:
+          aLow !== bLow
+            ? `${a.playerName}’s lower pair of ${rankPluralCapitalized(aLow as Rank)} beats ${b.playerName}’s ${rankPluralCapitalized(bLow as Rank)} — the 5th card (kicker) is not needed.`
+            : `Both pairs are tied! Now poker checks the single remaining 5th card (the kicker).`,
+        highlightCardIdsBySeat: makeSeatHighlights((h) => cardsOfRank(h, h.bestFive.tiebreakers[1])),
+        highlightBoardCardIds: board
+          .filter((c) => c.rank === aLow || c.rank === bLow)
+          .map((c) => c.id),
+        decidedHere: aLow !== bLow,
+      });
+
+      if (aLow === bLow) {
+        steps.push({
+          id: 'two-pair-kicker',
+          badge: aKick !== bKick ? 'Step 4 · Kicker Breaks the Tie' : 'Step 4 · Exact Tie (Split Pot)',
+          title:
+            aKick !== bKick
+              ? `${rankCapitalized(aKick as Rank)} kicker beats ${rankCapitalized(bKick as Rank)} kicker`
+              : `Both players have the same ${rankCapitalized(aKick as Rank)} kicker — Split Pot`,
+          detail:
+            aKick !== bKick
+              ? `With identical two pair, the 5th card decides it: ${a.playerName}’s ${rankCapitalized(aKick as Rank)} outranks ${b.playerName}’s ${rankCapitalized(bKick as Rank)}.`
+              : `All five cards in each player’s best hand have equal value, so the pot splits evenly.`,
+          highlightCardIdsBySeat: makeSeatHighlights((h) => cardsOfRank(h, h.bestFive.tiebreakers[2])),
+          highlightBoardCardIds: board
+            .filter((c) => c.rank === aKick || c.rank === bKick)
+            .map((c) => c.id),
+          decidedHere: true,
+        });
+      }
+    }
+  } else {
+    // General same-category comparison (One Pair, Trips, Full House, Straight, Flush, High Card, Quads)
+    const primaryA = a.bestFive.tiebreakers[0];
+    const primaryB = b.bestFive.tiebreakers[0];
+
+    if (primaryA !== primaryB) {
+      steps.push({
+        id: 'primary-rank',
+        badge: 'Step 2 · Higher Hand Rank Wins',
+        title: `Both have ${a.bestFive.label} — ${a.playerName}’s is higher`,
+        detail: `${a.playerName === 'You' ? 'You hold' : `${a.playerName} holds`} ${a.bestFive.shortDescription} while ${b.playerName === 'You' ? 'you hold' : `${b.playerName} holds`} ${b.bestFive.shortDescription}. Higher primary rank wins without needing kickers.`,
+        highlightCardIdsBySeat: makeSeatHighlights((h) => h.bestFive.makingCardIds),
+        highlightBoardCardIds: board
+          .filter((c) => a.bestFive.makingCardIds.includes(c.id))
+          .map((c) => c.id),
+        decidedHere: true,
+      });
+    } else if (isSplit) {
+      steps.push({
+        id: 'split-pot',
+        badge: 'Step 2 · Split Pot',
+        title: isPlayingTheBoard
+          ? 'Both players play the exact same 5-card board'
+          : 'Both best-five hands have identical value — Split Pot',
+        detail: `Suits never break ties in Texas Hold’em. Because every rank in both best-five hands matches (${a.bestFive.shortDescription}), the chips are split evenly.`,
+        highlightCardIdsBySeat: makeSeatHighlights((h) => h.bestFive.cards.map((c) => c.id)),
+        highlightBoardCardIds: board
+          .filter((c) => a.bestFive.cards.some((bc) => bc.id === c.id))
+          .map((c) => c.id),
+        decidedHere: true,
+      });
+    } else {
+      // Tie broken by secondary rank or kicker!
+      let diffIdx = 1;
+      for (let i = 1; i < a.bestFive.tiebreakers.length; i++) {
+        if (a.bestFive.tiebreakers[i] !== b.bestFive.tiebreakers[i]) {
+          diffIdx = i;
+          break;
+        }
+      }
+      const winRank = a.bestFive.tiebreakers[diffIdx] as Rank;
+      const loseRank = b.bestFive.tiebreakers[diffIdx] as Rank;
+      const isKicker = cat === 'one_pair' || cat === 'three_of_a_kind' || cat === 'four_of_a_kind' || cat === 'high_card';
+
+      steps.push({
+        id: 'tie-primary',
+        badge: 'Step 2 · Main Hand Tied',
+        title: `Both players have the same ${a.bestFive.label} (${rankPluralCapitalized(primaryA as Rank)})`,
+        detail: `Because the main part of the hand is tied, poker compares the remaining cards in order from highest to lowest.`,
+        highlightCardIdsBySeat: makeSeatHighlights((h) => h.bestFive.makingCardIds),
+        highlightBoardCardIds: board
+          .filter((c) => a.bestFive.makingCardIds.includes(c.id))
+          .map((c) => c.id),
+        decidedHere: false,
+      });
+      steps.push({
+        id: 'kicker-decides',
+        badge: isKicker ? 'Step 3 · Kicker Breaks the Tie' : 'Step 3 · Next Highest Card Wins',
+        title: `${rankCapitalized(winRank)} ${isKicker ? 'kicker ' : ''}beats ${rankCapitalized(loseRank)}`,
+        detail: `${a.playerName}’s ${rankCapitalized(winRank)} outranks ${b.playerName}’s ${rankCapitalized(loseRank)}, winning the pot.`,
+        highlightCardIdsBySeat: makeSeatHighlights((h) => cardsOfRank(h, h.bestFive.tiebreakers[diffIdx])),
+        highlightBoardCardIds: board
+          .filter((c) => c.rank === winRank || c.rank === loseRank)
+          .map((c) => c.id),
+        decidedHere: true,
+      });
+    }
+  }
+
+  const headline = isSplit
+    ? `Split pot — ${winners.map((w) => w.playerName).join(' & ')} tie with ${a.bestFive.shortDescription}.`
+    : `${a.playerName === 'You' ? 'You win' : `${a.playerName} wins`} with ${a.bestFive.shortDescription}.`;
+
+  return {
+    headline,
+    isSplit,
+    isPlayingTheBoard,
+    winnerSeats,
+    steps,
+  };
+}

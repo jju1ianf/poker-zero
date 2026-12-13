@@ -65,11 +65,11 @@ interface PlayingCardProps {
 }
 
 const SIZE_METRICS = {
-  xs: { rankPx: 13, cornerSuit: 10, centerSuit: 18 },
-  sm: { rankPx: 16, cornerSuit: 12, centerSuit: 24 },
-  md: { rankPx: 20, cornerSuit: 14, centerSuit: 34 },
-  lg: { rankPx: 26, cornerSuit: 18, centerSuit: 48 },
-  xl: { rankPx: 36, cornerSuit: 24, centerSuit: 72 },
+  xs: { rankPx: 15, cornerSuit: 11, centerSuit: 18 },
+  sm: { rankPx: 18, cornerSuit: 13, centerSuit: 24 },
+  md: { rankPx: 22, cornerSuit: 14, centerSuit: 32 },
+  lg: { rankPx: 28, cornerSuit: 18, centerSuit: 46 },
+  xl: { rankPx: 38, cornerSuit: 24, centerSuit: 68 },
 };
 
 export const PlayingCard: React.FC<PlayingCardProps> = ({
@@ -103,6 +103,8 @@ export const PlayingCard: React.FC<PlayingCardProps> = ({
   const color = getSuitDisplayColor(card.suit, fourColor);
   const plain = describeCardPlain(card);
   const isInteractive = Boolean(onClick || onDescribe);
+  const needsUnderline = card.rank === 6 || card.rank === 9;
+  const isCompactCard = size === 'xs' || size === 'sm';
 
   const handleClick = () => {
     if (onDescribe) {
@@ -132,22 +134,48 @@ export const PlayingCard: React.FC<PlayingCardProps> = ({
     .filter(Boolean)
     .join(' ');
 
-  const content = (
+  const rankSpan = (px: number, markRank = false) => (
+    <span
+      className={`card-rank-text ${needsUnderline ? 'rank-underlined' : ''}`}
+      style={{
+        fontSize: px,
+        color,
+        padding: markRank ? '1px 4px' : undefined,
+        borderRadius: markRank ? 6 : undefined,
+        background: markRank ? 'rgba(235, 178, 68, 0.38)' : undefined,
+        outline: markRank ? '2px solid #d98e04' : undefined,
+      }}
+    >
+      {rankDisplay(card.rank)}
+    </span>
+  );
+
+  // Mobile-optimized bold face for compact cards so ranks & suits stay unmistakable across a 5-card board
+  const content = isCompactCard ? (
+    <>
+      {badge && <span className="card-badge-tag">{badge}</span>}
+      <div className="card-compact-face" style={{ color }}>
+        <div className="card-compact-top">
+          {rankSpan(m.rankPx, highlightRank)}
+        </div>
+        <div
+          className="card-compact-suit"
+          style={{
+            padding: highlightSuit ? 3 : 0,
+            borderRadius: highlightSuit ? 999 : 0,
+            background: highlightSuit ? 'rgba(92, 164, 245, 0.28)' : undefined,
+            outline: highlightSuit ? '2px solid #2563eb' : undefined,
+          }}
+        >
+          <SuitIcon suit={card.suit} size={m.centerSuit} color={color} />
+        </div>
+      </div>
+    </>
+  ) : (
     <>
       {badge && <span className="card-badge-tag">{badge}</span>}
       <div className="card-corner" style={{ color }}>
-        <span
-          className="card-rank-text"
-          style={{
-            fontSize: m.rankPx,
-            padding: highlightRank ? '1px 4px' : undefined,
-            borderRadius: highlightRank ? 6 : undefined,
-            background: highlightRank ? 'rgba(235, 178, 68, 0.35)' : undefined,
-            outline: highlightRank ? '2px solid #d98e04' : undefined,
-          }}
-        >
-          {rankDisplay(card.rank)}
-        </span>
+        {rankSpan(m.rankPx, highlightRank)}
         <span
           style={{
             marginTop: 1,
@@ -176,14 +204,10 @@ export const PlayingCard: React.FC<PlayingCardProps> = ({
         </span>
       </div>
 
-      {size !== 'xs' && (
-        <div className="card-corner card-corner-bottom" style={{ color }}>
-          <span className="card-rank-text" style={{ fontSize: m.rankPx }}>
-            {rankDisplay(card.rank)}
-          </span>
-          <SuitIcon suit={card.suit} size={m.cornerSuit} color={color} />
-        </div>
-      )}
+      <div className="card-corner card-corner-bottom" style={{ color }}>
+        {rankSpan(m.rankPx, false)}
+        <SuitIcon suit={card.suit} size={m.cornerSuit} color={color} />
+      </div>
     </>
   );
 
@@ -202,7 +226,7 @@ export const PlayingCard: React.FC<PlayingCardProps> = ({
   }
 
   return (
-    <div className={cls} aria-label={plain} title={plain}>
+    <div className={cls} role="img" aria-label={plain} title={plain}>
       {content}
     </div>
   );

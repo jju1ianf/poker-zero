@@ -1,122 +1,182 @@
 import React from 'react';
-import { parseCard } from '@poker-zero/poker-engine';
-import { ArrowRight, Compass, PlayCircle, RotateCcw } from 'lucide-react';
+import { DrillCategory, MistakePatternSummary, parseCard } from '@poker-zero/poker-engine';
+import { ArrowRight, Compass, Dumbbell, PlayCircle, RotateCcw, Target } from 'lucide-react';
 import { ResumeState } from '../api';
 import { PlayingCard } from './PlayingCard';
 
 interface WelcomeScreenProps {
   resumeState: ResumeState;
   fourColor: boolean;
+  mistakePatterns: MistakePatternSummary[];
+  handsPlayed: number;
+  lessonsCompleted: number;
   onStartFromZero: () => void;
   onResume: () => void;
-  onStartDecisionPractice: () => void;
+  onLaunchMistakeDrill: (category: DrillCategory, focusTag?: string) => void;
+  onStartWouldYouCall: () => void;
+  onStartQuickTable: () => void;
 }
 
 export const WelcomeScreen: React.FC<WelcomeScreenProps> = ({
   resumeState,
   fourColor,
+  mistakePatterns,
+  handsPlayed,
+  lessonsCompleted,
   onStartFromZero,
   onResume,
-  onStartDecisionPractice,
+  onLaunchMistakeDrill,
+  onStartWouldYouCall,
+  onStartQuickTable,
 }) => {
   const isReturning = resumeState.hasStarted && resumeState.routeKey !== 'welcome';
+  const topPattern = mistakePatterns[0] ?? null;
+  const primaryResumeVerb =
+    resumeState.section === 'play'
+      ? 'Resume hand'
+      : resumeState.section === 'drills'
+        ? 'Continue practice'
+        : 'Continue lesson';
 
   return (
-    <div style={{ maxWidth: 820, margin: '36px auto 0' }}>
+    <div className="welcome-wrap">
       <div
-        className="panel stack-lg"
+        className="panel welcome-hero stack-md"
         style={{
-          padding: '40px 36px',
           background:
-            'radial-gradient(circle at top right, rgba(25, 93, 68, 0.28), transparent 55%), var(--bg-surface)',
+            'radial-gradient(circle at top right, rgba(25, 93, 68, 0.34), transparent 62%), var(--bg-surface)',
         }}
       >
-        <div className="row-between" style={{ alignItems: 'center', gap: 28 }}>
-          <div className="stack-md" style={{ flex: '1 1 380px' }}>
+        <div className="welcome-hero-grid">
+          <div className="stack-sm" style={{ flex: '1 1 320px' }}>
             <span className="badge badge-gold" style={{ width: 'fit-content' }}>
-              No-Limit Texas Hold’em · Local-First Studio
+              No-Limit Texas Hold’em · Beginner First
             </span>
-            <h1 style={{ fontSize: 38, lineHeight: 1.15 }}>
-              Learn poker from absolute zero — one card at a time.
-            </h1>
-            <p style={{ margin: 0, color: 'var(--text-secondary)', fontSize: 16 }}>
-              No prior rules knowledge, no charts to memorize upfront, and no account needed.
-              Start with a single playing card and build up to sitting confidently at a real table.
-            </p>
 
-            <div className="row-wrap" style={{ marginTop: 8, gap: 12 }}>
-              {isReturning ? (
-                <>
+            {!isReturning ? (
+              <>
+                <h1 className="welcome-title">Learn poker on the felt, one card at a time.</h1>
+                <p className="welcome-sub">
+                  No rules to memorize upfront. Start with two cards on the table and play your
+                  first guided hand in under five minutes.
+                </p>
+                <div className="welcome-cta-stack">
                   <button
                     type="button"
-                    className="btn btn-primary btn-lg"
-                    onClick={onResume}
-                    data-testid="resume-btn"
-                  >
-                    <PlayCircle size={20} />
-                    Resume: {resumeState.label}
-                  </button>
-                  <button
-                    type="button"
-                    className="btn btn-lg"
+                    className="btn btn-primary btn-lg touch-target-lg"
                     onClick={onStartFromZero}
                     data-testid="start-never-played"
+                    style={{ width: '100%' }}
                   >
-                    <RotateCcw size={18} />
-                    Revisit “I’ve never played”
+                    Play my first hand
+                    <ArrowRight size={20} />
                   </button>
-                </>
-              ) : (
-                <button
-                  type="button"
-                  className="btn btn-primary btn-lg"
-                  onClick={onStartFromZero}
-                  data-testid="start-never-played"
-                >
-                  I’ve never played
-                  <ArrowRight size={20} />
-                </button>
-              )}
-            </div>
+                </div>
+              </>
+            ) : (
+              <>
+                <h1 className="welcome-title">Welcome back to the table.</h1>
+                <p className="welcome-sub" data-testid="welcome-resume-location">
+                  Picked up where you left off: <strong>{resumeState.label}</strong>
+                </p>
+                <div className="welcome-cta-stack">
+                  <button
+                    type="button"
+                    className="btn btn-primary btn-lg touch-target-lg"
+                    onClick={onResume}
+                    data-testid="resume-btn"
+                    style={{ width: '100%' }}
+                  >
+                    <PlayCircle size={20} />
+                    {primaryResumeVerb}: {resumeState.label}
+                  </button>
+
+                  <div className="welcome-secondary-row">
+                    <button
+                      type="button"
+                      className="btn touch-target"
+                      onClick={onStartQuickTable}
+                      data-testid="welcome-play-table-btn"
+                      style={{ flex: 1 }}
+                    >
+                      Play a hand
+                    </button>
+                    <button
+                      type="button"
+                      className="btn touch-target"
+                      onClick={onStartFromZero}
+                      data-testid="start-never-played"
+                      style={{ flex: 1 }}
+                    >
+                      <RotateCcw size={16} />
+                      First lesson
+                    </button>
+                  </div>
+                </div>
+              </>
+            )}
           </div>
 
-          <div
-            style={{
-              display: 'flex',
-              alignItems: 'center',
-              justifyContent: 'center',
-              gap: 12,
-              padding: '12px 6px',
-            }}
-          >
+          <div className="welcome-cards-preview" aria-hidden="true">
             <div style={{ transform: 'rotate(-7deg)' }}>
-              <PlayingCard card={parseCard('8h')} size="lg" fourColor={fourColor} highlighted />
+              <PlayingCard card={parseCard('8h')} size="md" fourColor={fourColor} highlighted />
             </div>
-            <div style={{ transform: 'rotate(6deg) translateY(10px)' }}>
-              <PlayingCard card={parseCard('8c')} size="lg" fourColor={fourColor} />
+            <div style={{ transform: 'rotate(6deg) translateY(8px)' }}>
+              <PlayingCard card={parseCard('8c')} size="md" fourColor={fourColor} />
             </div>
           </div>
         </div>
       </div>
 
-      {/* Subtle Optional Mode Card below the beginner starting point */}
-      <div className="panel-subtle row-between" style={{ marginTop: 14 }}>
-        <div>
-          <strong style={{ fontSize: 14.5 }}>Optional Mode: Decision Practice (5 min)</strong>
-          <div style={{ fontSize: 13, color: 'var(--text-secondary)' }}>
-            Practice card probability, pricing river bets, updating from a bet, and honest decision
-            review — plus an optional trading debrief.
-          </div>
-        </div>
-        <button
-          type="button"
-          className="btn btn-sm"
-          onClick={onStartDecisionPractice}
-          data-testid="welcome-decision-practice-btn"
+      {/* Returning-player Mistake-Driven 3-Minute Drill Card (grounded in saved attempts) */}
+      {isReturning && topPattern && (
+        <div
+          className="panel-subtle stack-sm"
+          style={{ borderColor: 'rgba(229, 99, 83, 0.42)' }}
+          data-testid="welcome-mistake-action"
         >
-          <Compass size={15} color="var(--accent-gold)" /> Open Decision Practice
-        </button>
-      </div>
+          <div className="row-between">
+            <span className="badge badge-coral">
+              <Target size={13} /> 3-Min Focus From Your History
+            </span>
+          </div>
+          <div style={{ fontSize: 14.5, fontWeight: 600 }}>{topPattern.message}</div>
+          <button
+            type="button"
+            className="btn btn-emerald touch-target"
+            onClick={() => onLaunchMistakeDrill(topPattern.recommendedDrillCategory, topPattern.focusTag)}
+            data-testid="welcome-mistake-drill-btn"
+            style={{ width: '100%' }}
+          >
+            <Dumbbell size={16} /> Try 3 fresh spots like this →
+          </button>
+        </div>
+      )}
+
+      {/* Discoverable "Would you call?" Decision-Making Card — shown only for returning/graduated players so first-hand stays pure! */}
+      {isReturning && (handsPlayed > 0 || lessonsCompleted > 0 || resumeState.hasStarted) && (
+        <div
+          className="panel-subtle row-between"
+          style={{ borderColor: 'rgba(235, 178, 68, 0.35)' }}
+          data-testid="welcome-would-you-call-card"
+        >
+          <div className="stack-sm" style={{ gap: 2, flex: '1 1 220px' }}>
+            <strong style={{ fontSize: 15 }}>Would you call? (3 min)</strong>
+            <div style={{ fontSize: 13, color: 'var(--text-secondary)' }}>
+              Practice pricing a river call, reading an opponent’s bet, and reviewing decisions
+              before knowing how they ended.
+            </div>
+          </div>
+          <button
+            type="button"
+            className="btn touch-target"
+            onClick={onStartWouldYouCall}
+            data-testid="welcome-decision-practice-btn"
+          >
+            <Compass size={16} color="var(--accent-gold)" /> Start 3-min drill
+          </button>
+        </div>
+      )}
     </div>
   );
 };

@@ -585,3 +585,63 @@ export const api = {
       () => localBackend.assessDecisionAttempt(attemptId, body),
     ),
 };
+
+// ============================================================================
+// Pre-Outcome Decision Store (Duke "Thinking in Bets" — persists across reloads with outcome hidden!)
+// ============================================================================
+
+export interface PreOutcomeDecisionRecord {
+  id: string;
+  handId: string;
+  createdAt: string;
+  street: string;
+  heroHoleCards: [Card, Card];
+  board: Card[];
+  potBeforeCall: number;
+  callCost: number;
+  opponentSummary: string;
+  originalEstimateOutOf10: number;
+  originalReason: string;
+  originalAction: 'call' | 'fold';
+  revisedAssessment: {
+    revisedAction: 'call' | 'fold';
+    revisedEstimateOutOf10: number;
+    revisedAt: string;
+  } | null;
+  revealed: boolean;
+  outcomeSummary: string | null;
+}
+
+const PRE_OUTCOME_KEY = 'poker_zero_pre_outcome_decisions_v1';
+
+export const preOutcomeStore = {
+  list(): PreOutcomeDecisionRecord[] {
+    try {
+      const raw = window.localStorage.getItem(PRE_OUTCOME_KEY);
+      if (!raw) return [];
+      const parsed = JSON.parse(raw);
+      return Array.isArray(parsed) ? (parsed as PreOutcomeDecisionRecord[]) : [];
+    } catch {
+      return [];
+    }
+  },
+  save(record: PreOutcomeDecisionRecord): PreOutcomeDecisionRecord[] {
+    const existing = this.list().filter((r) => r.id !== record.id);
+    const next = [record, ...existing].slice(0, 60);
+    try {
+      window.localStorage.setItem(PRE_OUTCOME_KEY, JSON.stringify(next));
+    } catch {
+      // ignore quota edge case
+    }
+    return next;
+  },
+  update(id: string, patch: Partial<PreOutcomeDecisionRecord>): PreOutcomeDecisionRecord[] {
+    const next = this.list().map((r) => (r.id === id ? { ...r, ...patch } : r));
+    try {
+      window.localStorage.setItem(PRE_OUTCOME_KEY, JSON.stringify(next));
+    } catch {
+      // ignore
+    }
+    return next;
+  },
+};

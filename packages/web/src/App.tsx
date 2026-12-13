@@ -35,7 +35,7 @@ export const App: React.FC = () => {
   const [reviewHandId, setReviewHandId] = useState<string | null>(null);
   const [reviewSubTab, setReviewSubTab] = useState<'hands' | 'decisions' | 'skills' | 'backup'>('hands');
   const [drillLaunch, setDrillLaunch] = useState<{
-    mode?: 'drills' | 'decision_practice';
+    mode?: 'drills' | 'decision_practice' | 'would_you_call';
     decisionExercise?: DecisionExerciseType;
     decisionSessionId?: string;
     category?: DrillCategory;
@@ -333,11 +333,23 @@ export const App: React.FC = () => {
             <WelcomeScreen
               resumeState={boot.resumeState}
               fourColor={settings.fourColorDeck}
+              mistakePatterns={boot.analytics.mistakePatterns}
+              handsPlayed={boot.analytics.totals.handsPlayed}
+              lessonsCompleted={boot.analytics.totals.lessonsCompleted}
               onStartFromZero={handleStartNeverPlayed}
               onResume={handleResume}
-              onStartDecisionPractice={() => {
-                setDrillLaunch({ mode: 'decision_practice' });
+              onLaunchMistakeDrill={(category, focusTag) => {
+                setDrillLaunch({ mode: 'drills', category, focusTag });
                 setSection('drills');
+              }}
+              onStartWouldYouCall={() => {
+                setDrillLaunch({ mode: 'would_you_call' });
+                setSection('drills');
+              }}
+              onStartQuickTable={() => {
+                setActiveTableId('guided-main');
+                setActiveTableMode('guided');
+                setSection('play');
               }}
             />
           )}
@@ -379,6 +391,7 @@ export const App: React.FC = () => {
                   onProgressSaved={handleLessonProgressSaved}
                   onGoToWorkshop={() => setLearnSub('hand_workshop')}
                   onStartGuidedRoundWithRef={handleStartGuidedRoundWithRef}
+                  onOpenHandReference={() => setHandRefOpen(true)}
                 />
               )}
 
@@ -438,6 +451,11 @@ export const App: React.FC = () => {
               onGoToReviewDecisions={() => {
                 setReviewSubTab('decisions');
                 setSection('review');
+              }}
+              onGoToTable={() => {
+                setActiveTableId('guided-main');
+                setActiveTableMode('guided');
+                setSection('play');
               }}
             />
           )}

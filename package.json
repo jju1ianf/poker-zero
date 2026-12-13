@@ -17,6 +17,7 @@
     "test:server": "npm --workspace=@poker-zero/server run test",
     "test:e2e": "node e2e/walkthrough.mjs && node e2e/decision-practice.mjs",
     "test:e2e:decision": "node e2e/decision-practice.mjs",
+    "test:e2e:mobile": "node e2e/mobile-ux.mjs",
     "typecheck": "npm --workspace=@poker-zero/poker-engine run typecheck && npm --workspace=@poker-zero/server run typecheck && npm --workspace=@poker-zero/web run typecheck"
   },
   "devDependencies": {

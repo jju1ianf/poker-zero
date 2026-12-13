@@ -11,9 +11,10 @@ import { ArrowRight, CheckCircle2, Clock, Compass, Dumbbell, Lightbulb, RefreshC
 import { api } from '../api';
 import { DecisionPracticeView } from './DecisionPracticeView';
 import { PlayingCard } from './PlayingCard';
+import { WouldYouCallView } from './WouldYouCallView';
 
 interface DrillsViewProps {
-  initialMode?: 'drills' | 'decision_practice';
+  initialMode?: 'drills' | 'decision_practice' | 'would_you_call';
   initialDecisionExercise?: DecisionExerciseType;
   initialDecisionSessionId?: string;
   initialCategory?: DrillCategory;
@@ -22,6 +23,7 @@ interface DrillsViewProps {
   speakCards: boolean;
   onAttemptRecorded: () => void;
   onGoToReviewDecisions: () => void;
+  onGoToTable?: () => void;
 }
 
 const SESSION_LENGTH = 8;
@@ -36,8 +38,9 @@ export const DrillsView: React.FC<DrillsViewProps> = ({
   speakCards,
   onAttemptRecorded,
   onGoToReviewDecisions,
+  onGoToTable,
 }) => {
-  const [practiceTab, setPracticeTab] = useState<'drills' | 'decision_practice'>(initialMode);
+  const [practiceTab, setPracticeTab] = useState<'drills' | 'would_you_call' | 'decision_practice'>(initialMode);
   const [selectedCategory, setSelectedCategory] = useState<DrillCategory | null>(
     initialCategory ?? null,
   );
@@ -169,17 +172,64 @@ export const DrillsView: React.FC<DrillsViewProps> = ({
     setBestFiveChecked(null);
   };
 
-  if (practiceTab === 'decision_practice') {
+  if (practiceTab === 'would_you_call') {
     return (
       <div className="stack-md">
-        <div className="row-wrap" style={{ justifyContent: 'center', gap: 8 }}>
+        <div className="row-wrap" style={{ justifyContent: 'center', gap: 6 }}>
           <button
             type="button"
             className="btn btn-sm"
             onClick={() => setPracticeTab('drills')}
             data-testid="practice-tab-drills"
           >
-            <Dumbbell size={15} /> Focused Poker Drills
+            <Dumbbell size={14} /> 3-Min Drills
+          </button>
+          <button
+            type="button"
+            className="btn btn-sm btn-primary"
+            onClick={() => setPracticeTab('would_you_call')}
+            data-testid="practice-tab-wyc"
+          >
+            <Target size={14} /> Would You Call?
+          </button>
+          <button
+            type="button"
+            className="btn btn-sm"
+            onClick={() => setPracticeTab('decision_practice')}
+            data-testid="practice-tab-decision"
+          >
+            <Compass size={14} /> Full Decision Lab
+          </button>
+        </div>
+        <WouldYouCallView
+          fourColor={fourColor}
+          speakCards={speakCards}
+          onBackToPoker={onGoToTable}
+          onDataUpdated={onAttemptRecorded}
+        />
+      </div>
+    );
+  }
+
+  if (practiceTab === 'decision_practice') {
+    return (
+      <div className="stack-md">
+        <div className="row-wrap" style={{ justifyContent: 'center', gap: 6 }}>
+          <button
+            type="button"
+            className="btn btn-sm"
+            onClick={() => setPracticeTab('drills')}
+            data-testid="practice-tab-drills"
+          >
+            <Dumbbell size={14} /> 3-Min Drills
+          </button>
+          <button
+            type="button"
+            className="btn btn-sm"
+            onClick={() => setPracticeTab('would_you_call')}
+            data-testid="practice-tab-wyc"
+          >
+            <Target size={14} /> Would You Call?
           </button>
           <button
             type="button"
@@ -187,7 +237,7 @@ export const DrillsView: React.FC<DrillsViewProps> = ({
             onClick={() => setPracticeTab('decision_practice')}
             data-testid="practice-tab-decision"
           >
-            <Compass size={15} /> Decision Practice (5-Min Session)
+            <Compass size={14} /> Full Decision Lab
           </button>
         </div>
         <DecisionPracticeView
@@ -205,14 +255,22 @@ export const DrillsView: React.FC<DrillsViewProps> = ({
   if (!selectedCategory) {
     return (
       <div className="stack-lg" style={{ maxWidth: 1120, margin: '0 auto' }}>
-        <div className="row-wrap" style={{ justifyContent: 'center', gap: 8 }}>
+        <div className="row-wrap" style={{ justifyContent: 'center', gap: 6 }}>
           <button
             type="button"
             className="btn btn-sm btn-primary"
             onClick={() => setPracticeTab('drills')}
             data-testid="practice-tab-drills"
           >
-            <Dumbbell size={15} /> Focused Poker Drills
+            <Dumbbell size={14} /> 3-Min Drills
+          </button>
+          <button
+            type="button"
+            className="btn btn-sm"
+            onClick={() => setPracticeTab('would_you_call')}
+            data-testid="practice-tab-wyc"
+          >
+            <Target size={14} /> Would You Call?
           </button>
           <button
             type="button"
@@ -220,8 +278,50 @@ export const DrillsView: React.FC<DrillsViewProps> = ({
             onClick={() => setPracticeTab('decision_practice')}
             data-testid="practice-tab-decision"
           >
-            <Compass size={15} /> Decision Practice (5-Min Session)
+            <Compass size={14} /> Full Decision Lab
           </button>
+        </div>
+
+        {/* 3-Minute Mobile Quick Drills */}
+        <div className="panel stack-sm">
+          <div className="row-between">
+            <strong style={{ fontSize: 17 }}>Got 3 Minutes? Pick One Skill</strong>
+            <span className="badge badge-emerald">Phone Friendly</span>
+          </div>
+          <div className="grid-2" style={{ gap: 8 }}>
+            <button
+              type="button"
+              className="btn btn-primary touch-target"
+              onClick={() => startDrill('which_wins', true)}
+              data-testid="quick-drill-winning-hand"
+            >
+              Spot the winning hand
+            </button>
+            <button
+              type="button"
+              className="btn touch-target"
+              onClick={() => startDrill('legal_actions', true)}
+              data-testid="quick-drill-legal-actions"
+            >
+              What can I do here?
+            </button>
+            <button
+              type="button"
+              className="btn touch-target"
+              onClick={() => startDrill('bet_sizes', true)}
+              data-testid="quick-drill-call-cost"
+            >
+              How much does calling cost?
+            </button>
+            <button
+              type="button"
+              className="btn btn-emerald touch-target"
+              onClick={() => setPracticeTab('would_you_call')}
+              data-testid="quick-drill-would-you-call"
+            >
+              Would you call? (Pricing & Bets)
+            </button>
+          </div>
         </div>
 
         {/* Featured Optional Mode: Decision Practice */}
@@ -354,6 +454,35 @@ export const DrillsView: React.FC<DrillsViewProps> = ({
 
   return (
     <div className="stack-md" style={{ maxWidth: 960, margin: '0 auto' }}>
+      <div className="row-wrap" style={{ justifyContent: 'center', gap: 6 }}>
+        <button
+          type="button"
+          className="btn btn-sm btn-primary"
+          onClick={() => {
+            setPracticeTab('drills');
+            setSelectedCategory(null);
+          }}
+          data-testid="practice-tab-drills"
+        >
+          <Dumbbell size={14} /> 3-Min Drills
+        </button>
+        <button
+          type="button"
+          className="btn btn-sm"
+          onClick={() => setPracticeTab('would_you_call')}
+          data-testid="practice-tab-wyc"
+        >
+          <Target size={14} /> Would You Call?
+        </button>
+        <button
+          type="button"
+          className="btn btn-sm"
+          onClick={() => setPracticeTab('decision_practice')}
+          data-testid="practice-tab-decision"
+        >
+          <Compass size={14} /> Full Decision Lab
+        </button>
+      </div>
       <div className="panel-subtle row-between">
         <div className="row-wrap">
           <button type="button" className="btn btn-sm" onClick={() => setSelectedCategory(null)}>
@@ -576,14 +705,29 @@ export const DrillsView: React.FC<DrillsViewProps> = ({
               <p style={{ margin: 0, fontSize: 14.5 }}>
                 {bestFiveChecked ? bestFiveChecked.feedback : question.explanation}
               </p>
-              <div style={{ marginTop: 6 }}>
+              <div className="row-wrap" style={{ marginTop: 6, gap: 8 }}>
+                {!(wasMcCorrect || bestFiveChecked?.isBest) && (
+                  <button
+                    type="button"
+                    className="btn btn-sm touch-target"
+                    onClick={() => {
+                      setPickedOptionId(null);
+                      setBestFiveChecked(null);
+                      setSelectedBestFiveIds([]);
+                    }}
+                    data-testid="drill-replay-exact-btn"
+                  >
+                    <RefreshCw size={14} /> Replay exact spot
+                  </button>
+                )}
                 <button
                   type="button"
-                  className="btn btn-primary btn-sm"
+                  className="btn btn-primary btn-sm touch-target"
                   onClick={nextQuestion}
                   data-testid="drill-next-btn"
                 >
-                  Next fresh example <ArrowRight size={15} />
+                  {wasMcCorrect || bestFiveChecked?.isBest ? 'Next fresh example' : 'Try a similar spot'}{' '}
+                  <ArrowRight size={15} />
                 </button>
               </div>
             </div>
