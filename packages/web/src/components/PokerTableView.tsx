@@ -1,11 +1,14 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
+  ActionType,
   GUIDED_TABLE_SCENARIOS,
   ProgressiveHints,
   ShowdownComparisonBreakdown,
   analyzeDraws,
+  buildStreetThinkingGuide,
   calculateCallBreakEvenPct,
   describeCardPlain,
+  evaluateGuidedDecisionNote,
   explainShowdownComparison,
   getRaisePreview,
 } from '@poker-zero/poker-engine';
@@ -41,6 +44,7 @@ interface PokerTableViewProps {
   onInspectInReplayer: (handId: string) => void;
   onOpenHandReference: () => void;
   onOpenWouldYouCall?: () => void;
+  onOpenStreetPlaybook?: () => void;
 }
 
 const STREETS: Array<{ key: string; label: string; short: string }> = [
@@ -139,6 +143,7 @@ export const PokerTableView: React.FC<PokerTableViewProps> = ({
   defaultSeatCount,
   onInspectInReplayer,
   onOpenHandReference,
+  onOpenStreetPlaybook,
 }) => {
   const [tableId, setTableId] = useState(initialTableId);
   const [mode, setMode] = useState<'guided' | 'independent' | 'branched'>(initialMode);
@@ -149,6 +154,7 @@ export const PokerTableView: React.FC<PokerTableViewProps> = ({
   // Guided pacing ("Next" pause when a new street or showdown arrives; toggleable to Fast Pace!)
   const [guidedPaceEnabled, setGuidedPaceEnabled] = useState(true);
   const [pausedStagePrompt, setPausedStagePrompt] = useState<string | null>(null);
+  const [lastDecisionNote, setLastDecisionNote] = useState<string | null>(null);
 
   // Double-tap mutex & accidental-tap settle guard
   const actionInFlightRef = useRef(false);
@@ -218,6 +224,10 @@ export const PokerTableView: React.FC<PokerTableViewProps> = ({
       if (legal) {
         if (legal.canBet) syncBetAmount(legal.minBet);
         else if (legal.canRaise) syncBetAmount(legal.minRaiseTo);
+      }
+
+      if (!prevView || prevView.handId !== view.handId) {
+        setLastDecisionNote(null);
       }
 
       if (view.isComplete) {
@@ -332,6 +342,18 @@ export const PokerTableView: React.FC<PokerTableViewProps> = ({
       setSubmittingAction(true);
       setError(null);
       const prevSnapshot = table;
+      const prevHero = prevSnapshot.players[prevSnapshot.heroSeat];
+      const guidedNote =
+        prevSnapshot.mode === 'guided' && prevHero?.visibleHoleCards
+          ? evaluateGuidedDecisionNote({
+              street: prevSnapshot.street,
+              action: type as ActionType,
+              holeCards: prevHero.visibleHoleCards,
+              board: prevSnapshot.board,
+              potBefore: prevSnapshot.pot,
+              callAmountBefore: prevSnapshot.hud.costToStayIn,
+            })
+          : null;
       try {
         const updated = await api.sendTableAction(table.tableId, {
           type,
@@ -341,6 +363,7 @@ export const PokerTableView: React.FC<PokerTableViewProps> = ({
           note: decisionNote.trim() || undefined,
         });
         setTable(updated);
+        setLastDecisionNote(guidedNote);
         resetTurnUi(updated, prevSnapshot);
       } catch (err) {
         setError((err as Error).message);
@@ -603,6 +626,20 @@ export const PokerTableView: React.FC<PokerTableViewProps> = ({
   // Latest opponent action pill (e.g. "Maya called 10")
   const recentOppActions = table.actions.filter((a) => a.seat !== table.heroSeat);
   const latestOppAction = recentOppActions[recentOppActions.length - 1] ?? null;
+
+  // Dynamic street-by-street thinking, game theory & probability-timing guide
+  const streetGuide = hero.visibleHoleCards
+    ? buildStreetThinkingGuide({
+        street: table.street,
+        holeCards: hero.visibleHoleCards,
+        board: table.board,
+        pot: table.pot,
+        callAmount: legal ? legal.callAmount : table.hud.costToStayIn,
+        positionLabel: hero.positionLabel,
+        seatCount: table.players.length,
+        lastOpponentActionText: latestOppAction ? formatOpponentActionText(latestOppAction) : null,
+      })
+    : null;
 
   const heroWonShowdown =
     table.isComplete &&
@@ -896,8 +933,12 @@ export const PokerTableView: React.FC<PokerTableViewProps> = ({
                       </span>
                     )}
                   </div>
-                  <div className="row-wrap" style={{ gap: 6 }}>
-                    <span className="mono" style={{ fontSize: 13 }} data-testid="hero-stack-display">
+                  <div className="row-wrap" style={{ gap: 6, flexShrink: 0 }}>
+                    <span
+                      className="mono"
+                      style={{ fontSize: 13, whiteSpace: 'nowrap' }}
+                      data-testid="hero-stack-display"
+                    >
                       Stack <strong>{formatCompactStack(hero.stack)}</strong>
                     </span>
                     {hero.streetBet > 0 && (
@@ -950,11 +991,52 @@ export const PokerTableView: React.FC<PokerTableViewProps> = ({
             </div>
           </div>
 
-          {/* 4. THUMB-REACH ACTION DOCK (OR Guided "Next" Pause OR Showdown Breakdown) */}
+          {/* 4. THUMB-REACH ACTION DOCK (OR Guided Street-Thinking Pause OR Showdown Breakdown) */}
           {pausedStagePrompt ? (
-            <div className="thumb-action-dock stack-sm" data-testid="guided-next-pause">
-              <div className="row-between">
-                <strong style={{ fontSize: 14.5, color: 'var(--accent-gold)' }}>{pausedStagePrompt}</strong>
+            <div className="thumb-action-dock guided-pause-dock stack-sm" data-testid="guided-next-pause">
+              <div className="row-between" style={{ gap: 8 }}>
+                <strong style={{ fontSize: 14, color: 'var(--accent-gold)' }}>{pausedStagePrompt}</strong>
+                <button
+                  type="button"
+                  className="btn btn-primary btn-sm"
+                  onClick={() => setPausedStagePrompt(null)}
+                  data-testid="guided-next-btn"
+                  style={{ minHeight: 38, padding: '6px 14px', flexShrink: 0 }}
+                >
+                  Next <ChevronRight size={16} />
+                </button>
+              </div>
+              {lastDecisionNote && (
+                <div className="guided-pause-note" data-testid="guided-last-decision-note">
+                  {lastDecisionNote}
+                </div>
+              )}
+              {!table.isComplete && streetGuide && (
+                <div className="guided-street-brief stack-xs" data-testid="guided-street-brief">
+                  <div style={{ fontSize: 13, color: 'var(--text-primary)' }}>
+                    <strong>What changed:</strong> {streetGuide.whatChanged}
+                  </div>
+                  <div style={{ fontSize: 12.5, color: 'var(--text-secondary)' }}>
+                    <strong>How to think ({streetGuide.gameTheoryConcept}):</strong> {streetGuide.howToThink}
+                  </div>
+                  <div className="row-between" style={{ gap: 8, flexWrap: 'wrap' }}>
+                    <div className="guided-prob-pill">
+                      <strong>{streetGuide.probabilityBadge}</strong>
+                    </div>
+                    <button
+                      type="button"
+                      className="btn btn-ghost btn-sm"
+                      onClick={() => {
+                        setGuidedPaceEnabled(false);
+                        setPausedStagePrompt(null);
+                      }}
+                    >
+                      Speed up
+                    </button>
+                  </div>
+                </div>
+              )}
+              {table.isComplete && (
                 <button
                   type="button"
                   className="btn btn-ghost btn-sm"
@@ -963,21 +1045,26 @@ export const PokerTableView: React.FC<PokerTableViewProps> = ({
                     setPausedStagePrompt(null);
                   }}
                 >
-                  Speed up
+                  Skip pauses (Fast Pace)
                 </button>
-              </div>
-              <button
-                type="button"
-                className="btn btn-primary btn-lg touch-target-lg"
-                onClick={() => setPausedStagePrompt(null)}
-                data-testid="guided-next-btn"
-                style={{ width: '100%' }}
-              >
-                Next <ChevronRight size={19} />
-              </button>
+              )}
             </div>
           ) : !table.isComplete && table.hud.isHeroTurn && legal ? (
             <div className="thumb-action-dock" data-testid="table-action-panel">
+              {/* Compact 1-line Street Mindset Strip in Guided Mode (tappable to open Street Game Theory Coach!) */}
+              {mode === 'guided' && streetGuide && (
+                <button
+                  type="button"
+                  className="street-mindset-strip"
+                  onClick={() => setActiveSheet('coach')}
+                  data-testid="street-mindset-strip"
+                >
+                  <span className="street-mindset-text">{streetGuide.shortCue}</span>
+                  <span className="street-mindset-cta">
+                    How to think <ChevronRight size={13} />
+                  </span>
+                </button>
+              )}
               {/* Primary 3-button thumb row above iPhone home indicator */}
               <div className="mobile-action-dock-row">
                 {table.hud.actionButtons.map((btn) => {
@@ -1269,6 +1356,29 @@ export const PokerTableView: React.FC<PokerTableViewProps> = ({
               </div>
 
               <div className="stack-sm" data-testid="table-four-step-coach">
+                {streetGuide && (
+                  <div className="panel-subtle street-gt-card stack-xs" data-testid="desktop-street-gt-card">
+                    <div className="row-between" style={{ gap: 6, flexWrap: 'wrap' }}>
+                      <span className="section-eyebrow">
+                        {table.hud.streetPokerName} · Game Theory
+                      </span>
+                      <span className="chip-pill">{streetGuide.gameTheoryConcept}</span>
+                    </div>
+                    <div style={{ fontSize: 13, color: 'var(--text-primary)', lineHeight: 1.45 }}>
+                      {streetGuide.howToThink}
+                    </div>
+                    <div style={{ fontSize: 12.5, color: 'var(--text-secondary)', lineHeight: 1.45 }}>
+                      <strong style={{ color: 'var(--accent-gold)' }}>{streetGuide.probabilityBadge}:</strong>{' '}
+                      {streetGuide.probabilityGuidance}
+                    </div>
+                    <div style={{ fontSize: 12.5, color: 'var(--accent-emerald)', lineHeight: 1.4 }}>
+                      <strong>Plan:</strong> {streetGuide.actionLens}
+                    </div>
+                  </div>
+                )}
+                {lastDecisionNote && (
+                  <div className="guided-pause-note">{lastDecisionNote}</div>
+                )}
                 {(() => {
                   const posInfo = describeSeatPosition(hero.positionLabel, table.players.length, table.street);
                   const liveDraws =
@@ -1596,6 +1706,31 @@ export const PokerTableView: React.FC<PokerTableViewProps> = ({
               </button>
             </div>
 
+            {streetGuide && (
+              <div className="panel-subtle street-gt-card stack-xs" data-testid="mobile-street-gt-card">
+                <div className="row-between" style={{ gap: 6, flexWrap: 'wrap' }}>
+                  <span className="section-eyebrow">
+                    {table.hud.streetPokerName} · How to Think
+                  </span>
+                  <span className="chip-pill">{streetGuide.gameTheoryConcept}</span>
+                </div>
+                <div style={{ fontSize: 13.5, color: 'var(--text-primary)', lineHeight: 1.45 }}>
+                  {streetGuide.howToThink}
+                </div>
+                <div style={{ fontSize: 13, color: 'var(--text-secondary)', lineHeight: 1.45 }}>
+                  <strong style={{ color: 'var(--accent-gold)' }}>{streetGuide.probabilityBadge}:</strong>{' '}
+                  {streetGuide.probabilityGuidance}
+                </div>
+                <div style={{ fontSize: 13, color: 'var(--accent-emerald)', lineHeight: 1.45 }}>
+                  <strong>Action Lens:</strong> {streetGuide.actionLens}
+                </div>
+              </div>
+            )}
+
+            {lastDecisionNote && (
+              <div className="guided-pause-note">{lastDecisionNote}</div>
+            )}
+
             {(() => {
               const posInfo = describeSeatPosition(hero.positionLabel, table.players.length, table.street);
               const liveDraws =
@@ -1685,6 +1820,20 @@ export const PokerTableView: React.FC<PokerTableViewProps> = ({
                   : hintTier < 3
                     ? `Show deeper explanation (${hintTier + 1}/3)`
                     : 'Full explanation shown'}
+              </button>
+            )}
+            {onOpenStreetPlaybook && (
+              <button
+                type="button"
+                className="btn btn-sm"
+                onClick={() => {
+                  setActiveSheet(null);
+                  onOpenStreetPlaybook();
+                }}
+                data-testid="coach-open-street-playbook"
+                style={{ width: '100%' }}
+              >
+                <BookOpen size={14} color="var(--accent-gold)" /> Read Full Street-by-Street Playbook →
               </button>
             )}
           </div>

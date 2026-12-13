@@ -19,6 +19,7 @@ import { LessonProgressRow, api } from '../api';
 export type OddsLabTab = 'draws' | 'call_ev' | 'bet_ev' | 'position_fcr';
 
 interface PokerStudyGuideViewProps {
+  initialModuleId?: string;
   lessonProgress: LessonProgressRow[];
   onProgressSaved: (row: LessonProgressRow) => void;
   onOpenOddsLab: (tab: OddsLabTab) => void;
@@ -203,13 +204,111 @@ const FourStepDecisionVisual: React.FC = () => (
   </div>
 );
 
+interface StreetRoadmapSpec {
+  id: 'preflop' | 'flop' | 'turn' | 'river';
+  label: string;
+  cardsSeen: string;
+  coreQuestion: string;
+  gameTheory: string;
+  probabilities: string;
+  fcrRule: string;
+}
+
+const STREET_ROADMAP: StreetRoadmapSpec[] = [
+  {
+    id: 'preflop',
+    label: '1. Preflop',
+    cardsSeen: '2 private cards · 0 board',
+    coreQuestion: 'Is my 2-card starting tier strong enough for my seat position?',
+    gameTheory: 'Position & Initiative — raising playable hands beats limping because you win blinds immediately OR take the betting lead into the flop.',
+    probabilities: 'Skip draw math! Think starting-hand equity & domination (avoid playing weak offsuit hands like K-9o when 5 players still act behind you).',
+    fcrRule: 'Raise strong hands & late-position opens · Call selectively in position or Big Blind · Fold weak hands early.',
+  },
+  {
+    id: 'flop',
+    label: '2. Flop',
+    cardsSeen: '3 shared cards · 47 unseen',
+    coreQuestion: 'Which bucket am I in (Strong Made / Medium / Draw / Miss) and is the board Dry or Wet?',
+    gameTheory: 'Range Advantage, Value & Protection — bet strong hands on wet boards to deny free cards; check medium pairs for pot control.',
+    probabilities: 'Count outs ONLY if drawing! Use Rule of 2 (Outs × 2) for next-card odds, or Rule of 4 (Outs × 4) ONLY when facing an all-in.',
+    fcrRule: 'Bet/Raise Strong Made & strong Combo Draws · Check/Call Medium Pairs & +EV Draws · Fold misses facing bets.',
+  },
+  {
+    id: 'turn',
+    label: '3. Turn',
+    cardsSeen: '4th shared card · 46 unseen',
+    coreQuestion: 'Is my hand strong enough to play a big pot, or is it a bluff-catcher / draw?',
+    gameTheory: 'Polarization — turn bets represent either BIG VALUE (Top Pair good kicker+) OR HIGH-EQUITY SEMI-BLUFFS; medium hands want a cheap river.',
+    probabilities: 'Exact 1-card math peaks here! Hit % = Outs ÷ 46 (≈ Outs × 2). Compare directly against Pot Odds = Call ÷ (Pot + Call).',
+    fcrRule: 'Bet big value & semi-bluffs · Call when draw % or bluff-catch equity beats pot odds · Fold weak draws paying too much.',
+  },
+  {
+    id: 'river',
+    label: '4. River',
+    cardsSeen: '5th & final card · 0 unseen',
+    coreQuestion: 'Can worse hands call my bet (Value), or do I beat enough bluffs to call theirs?',
+    gameTheory: 'Pure Value vs. Pure Bluff — no draws remain! Never raise a medium pair on the river (only better hands call); defend bluff-catchers against aggressive bettors.',
+    probabilities: '0 outs left! Switch completely from draw odds to Range Equity: beat at least Call ÷ (Pot + Call) of their betting range to call, or get Bet ÷ (Pot + Bet) folds to bluff.',
+    fcrRule: 'Value Bet strong hands (~50–75% pot) · Call medium bluff-catchers if price is right · Fold missed air facing bets.',
+  },
+];
+
+const StreetRoadmapVisual: React.FC = () => {
+  const [activeId, setActiveId] = useState<StreetRoadmapSpec['id']>('preflop');
+  const active = STREET_ROADMAP.find((s) => s.id === activeId) ?? STREET_ROADMAP[0];
+
+  return (
+    <div className="study-visual-box stack-sm" data-testid="street-roadmap-visual">
+      <div className="row-between" style={{ flexWrap: 'wrap', gap: 6 }}>
+        <span className="section-eyebrow">Interactive 4-Street Thinking Roadmap · Tap Any Street</span>
+        <span className="study-seat-pill">{active.cardsSeen}</span>
+      </div>
+
+      <div className="street-roadmap-tabs" role="tablist" aria-label="Poker streets">
+        {STREET_ROADMAP.map((st) => (
+          <button
+            key={st.id}
+            type="button"
+            role="tab"
+            aria-selected={st.id === activeId}
+            className={`pos-node ${st.id === activeId ? 'selected' : ''}`}
+            onClick={() => setActiveId(st.id)}
+            data-testid={`roadmap-street-${st.id}`}
+          >
+            <span className="pos-node-code">{st.label}</span>
+          </button>
+        ))}
+      </div>
+
+      <div className="pos-detail-card stack-xs" data-testid="roadmap-street-detail">
+        <div style={{ fontSize: 14, color: 'var(--text-primary)' }}>
+          <strong style={{ color: 'var(--accent-gold)' }}>1. Core Question:</strong> {active.coreQuestion}
+        </div>
+        <div style={{ fontSize: 13.5, color: 'var(--text-secondary)', lineHeight: 1.5 }}>
+          <strong style={{ color: 'var(--text-primary)' }}>2. Game Theory:</strong> {active.gameTheory}
+        </div>
+        <div style={{ fontSize: 13.5, color: 'var(--text-secondary)', lineHeight: 1.5 }}>
+          <strong style={{ color: 'var(--accent-gold)' }}>3. Probabilities Here:</strong> {active.probabilities}
+        </div>
+        <div style={{ fontSize: 13.5, color: 'var(--accent-emerald)', lineHeight: 1.5 }}>
+          <strong>4. Fold / Call / Raise Plan:</strong> {active.fcrRule}
+        </div>
+      </div>
+    </div>
+  );
+};
+
 export const PokerStudyGuideView: React.FC<PokerStudyGuideViewProps> = ({
+  initialModuleId,
   lessonProgress,
   onProgressSaved,
   onOpenOddsLab,
   onGoToTable,
 }) => {
-  const [moduleIndex, setModuleIndex] = useState(0);
+  const initialIdx = initialModuleId
+    ? Math.max(0, POKER_STUDY_MODULES.findIndex((m) => m.id === initialModuleId))
+    : 0;
+  const [moduleIndex, setModuleIndex] = useState(initialIdx);
   const [lessonIndex, setLessonIndex] = useState(0);
   const [selectedOption, setSelectedOption] = useState<string | null>(null);
   const [checkSubmitted, setCheckSubmitted] = useState(false);
@@ -374,6 +473,7 @@ export const PokerStudyGuideView: React.FC<PokerStudyGuideViewProps> = ({
         {/* Interactive Visuals */}
         {activeLesson.visualType === 'position_wheel' && <PositionWheelDiagram />}
         {activeLesson.visualType === 'decision_tree' && <FourStepDecisionVisual />}
+        {activeLesson.visualType === 'street_roadmap' && <StreetRoadmapVisual />}
 
         {/* Prose Sections */}
         <div className="stack-md">

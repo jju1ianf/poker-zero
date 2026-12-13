@@ -36,7 +36,7 @@ export interface PokerStudyLesson {
   }[];
   table?: PokerStudyTable;
   tableInsight: string;
-  visualType?: 'position_wheel' | 'decision_tree';
+  visualType?: 'position_wheel' | 'decision_tree' | 'street_roadmap';
   quickCheck: PokerStudyCheck;
 }
 
@@ -325,6 +325,65 @@ export const POKER_STUDY_MODULES: readonly PokerStudyModule[] = [
           explanation:
             'You risk 50 to win 100: break-even fold frequency = 50 ÷ (100 + 50) = 50 ÷ 150 = 33.3%. If they fold more than 1 in 3 times, the bluff is +EV!',
           mistakeTag: 'bluff_fold_equity_error',
+        },
+      },
+    ],
+  },
+  {
+    id: 'pmod_street_flow',
+    number: 5,
+    title: 'How to Think on Each Street (Game Theory)',
+    subtitle: 'Exact mental model for Preflop → Flop → Turn → River, and when to switch between position, outs, and bluff-catch probabilities.',
+    recommendedLabTab: 'position_fcr',
+    lessons: [
+      {
+        id: 'pl_street_game_theory',
+        moduleId: 'pmod_street_flow',
+        title: 'Street-by-Street Game Theory & When Probabilities Matter',
+        readMinutes: 5,
+        summary: 'A beginner mistake is trying to do the same math on every street. Good poker shifts gears from Preflop (Position & Tier) → Flop (Buckets & Texture) → Turn (Polarization & Exact 1-Card Odds) → River (Pure Value vs. Bluff-Catching).',
+        keyTakeaways: [
+          'Preflop: Do NOT count draw outs — think Starting Hand Tier + Seat Position + Initiative (raising beats limping).',
+          'Flop (47 unseen): Bucket your hand (Strong Made / Medium / Draw / Miss) and read Dry vs. Wet board texture; use Rule of 2/4 only when drawing.',
+          'Turn (46 unseen): Ranges polarize (big value OR semi-bluffs). Exact 1-card probabilities (Outs ÷ 46) vs. Pot Odds peak here.',
+          'River (0 unseen): Zero draws exist! Probabilities switch from "will I hit?" to "what % of their betting range do I beat vs. my Pot Odds?"',
+        ],
+        visualType: 'street_roadmap',
+        sections: [
+          {
+            heading: 'Why Game Theory Changes Across the Four Streets',
+            body: 'Early in a hand (Preflop & Flop), there are many cards left to come and wide ranges of possible holdings, so Position, Initiative (who raised last), and Board Texture dominate. Late in a hand (Turn & River), the pot is large relative to stacks and uncertainty collapses — game theory shifts sharply toward Polarization (betting your strongest hands + bluffs while checking medium hands) and exact Pot Odds pricing.',
+          },
+          {
+            heading: 'When Should You Think About Probabilities?',
+            body: 'Think of poker probabilities in three distinct modes rather than one formula: (1) Preflop: rough starting-hand equity & domination (don’t calculate outs yet). (2) Flop & Turn with a draw: card-counting probabilities (Outs ÷ 47 or Outs ÷ 46) vs. Pot Odds. (3) River (or made hand facing a bet): range probabilities — estimating how many bluffs vs. value hands are in your opponent’s bet and comparing against Call ÷ (Pot + Call).',
+            formula: 'Flop/Turn Draw → Hit % (Outs ÷ Unseen) vs Pot Odds  |  River Call → Beat-Range % vs Pot Odds',
+          },
+        ],
+        table: {
+          caption: 'Master Street-by-Street Thinking & Probability Map',
+          headers: ['Street', 'Core Question', 'Game Theory Idea', 'Probabilities to Use'],
+          rows: [
+            ['Preflop', 'Is my 2-card tier strong enough for my seat?', 'Position & Initiative (Raise > Limp)', 'Hand tier & # players left (skip outs math)'],
+            ['Flop (3 cards)', 'Strong Made, Medium, Draw, or Miss? Dry or Wet?', 'Value/Protection vs. Pot Control', '47 unseen · Rule of 2 (next) / Rule of 4 (all-in)'],
+            ['Turn (4th card)', 'Is my hand strong enough to play a big pot?', 'Polarization (Big Value + Semi-Bluffs)', '46 unseen · Exact Outs ÷ 46 vs. Pot Odds'],
+            ['River (5th card)', 'Can worse call my bet, or do I beat enough bluffs?', 'Pure Value vs. Pure Bluff / Bluff-Catching', '0 outs! Beat-Range % vs. Call ÷ Final Pot'],
+          ],
+        },
+        tableInsight:
+          'At the Table: As a trader, notice the exact parallel — Preflop/Flop is thesis formation and sizing your position; Turn is pricing a catalyst with known odds; River is settlement pricing where no new information arrives and only counterparty range vs. price matters.',
+        quickCheck: {
+          prompt:
+            'You reach the River (all 5 shared cards are out) holding Second Pair, and your opponent bets half-pot (you need 25% to break even). Which probability should you be thinking about right now?',
+          options: [
+            { id: 'river_range', label: 'Range probability: whether my pair beats at least 25% of the hands they would bet here (their bluffs + worse bets) — there are 0 outs left.' },
+            { id: 'river_outs', label: 'Rule of 2: count how many cards in the deck could give me Trips or Two Pair.' },
+            { id: 'river_preflop', label: 'Preflop starting-hand strength of my two hole cards.' },
+          ],
+          correctOptionId: 'river_range',
+          explanation:
+            'On the River, zero cards remain to be dealt — outs are finished! Probabilities now mean comparing the share of their betting range you beat (bluffs + worse value) against your 25% pot-odds break-even price.',
+          mistakeTag: 'river_probability_shift_error',
         },
       },
     ],

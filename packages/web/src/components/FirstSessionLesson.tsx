@@ -668,6 +668,29 @@ export const FirstSessionLesson: React.FC<FirstSessionLessonProps> = ({
                 </div>
               )}
 
+              {/* Smooth 4-Street Flow Bridge before jumping to the Full Guided Table */}
+              <div className="four-street-bridge stack-xs" data-testid="first-session-street-bridge">
+                <span className="section-eyebrow">How a Real Hand Flows (4 Streets)</span>
+                <div className="four-street-bridge-grid">
+                  <div>
+                    <strong>1. Preflop</strong>
+                    <span>2 private cards · Judge hand tier + seat position (skip draw math).</span>
+                  </div>
+                  <div>
+                    <strong>2. Flop (3 cards)</strong>
+                    <span>Classify Made vs Draw + board texture (Rule of 2/4 if drawing).</span>
+                  </div>
+                  <div>
+                    <strong>3. Turn (4th)</strong>
+                    <span>Big bets polarize · Exact 1-card odds (Outs ÷ 46) vs Pot Odds.</span>
+                  </div>
+                  <div>
+                    <strong>4. River (5th)</strong>
+                    <span>0 draws left · Value bet strong hands or bluff-catch vs Pot Odds.</span>
+                  </div>
+                </div>
+              </div>
+
               <div className="stack-sm">
                 <button
                   type="button"

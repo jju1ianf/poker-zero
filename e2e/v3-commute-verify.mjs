@@ -232,23 +232,74 @@ try {
   assert(posFb2.includes('Exactly right — RAISE!'), 'BTN K-J offsuit should be Raise');
   console.log(`✓ Odds & EV Lab (4 tabs, ${drawCardsChecked} heart-draw cards verified non-overlapping) passed`);
 
-  // D. Live Table (Hero Position Cue + Non-Overlapping Table Cards + 4-Step Mobile Coach)
+  // D. Live Table (Hero Position Cue + Non-Overlapping Table Cards + Street Mindset Strip + Flop Pause Brief + 4-Step Coach)
   await page.getByTestId('nav-play').click();
   await page.getByTestId('hero-seat-tray').waitFor();
   await assertNoHorizontalOverflow(page, 'Live Table iPhone');
   const posCue = await page.getByTestId('hero-position-cue').innerText();
   assert(posCue.length >= 4, `Expected descriptive Hero position cue, got "${posCue}"`);
+  const mindsetCue = await page.getByTestId('street-mindset-strip').innerText();
+  assert(mindsetCue.includes('Preflop') && mindsetCue.includes('How to think'), `Expected Preflop mindset cue, got "${mindsetCue}"`);
   const tableCardsChecked = await assertNoCardOverlap(page, 'Live Table Cards iPhone');
   await snap(page, 'v3-05-iphone-live-table');
 
-  // Open Mobile Coach Sheet & verify 4-step decision structure
-  await page.getByTestId('open-coach-sheet-btn').click();
+  // Call Preflop to verify Guided Street-Transition Pause Brief (Preflop coaching note + Flop What changed / How to think / Probabilities!)
+  await page.getByTestId('action-btn-call').click();
+  await page.getByTestId('guided-street-brief').waitFor();
+  const pauseNote = await page.getByTestId('guided-last-decision-note').innerText();
+  assert(pauseNote.includes('RAISING'), `Expected preflop coaching note on A-K limp, got "${pauseNote}"`);
+  const briefTxt = await page.getByTestId('guided-street-brief').innerText();
+  assert(briefTxt.includes('What changed:') && briefTxt.includes('How to think'), 'Guided pause should explain what changed & how to think');
+  await assertNoHorizontalOverflow(page, 'Flop Guided Pause iPhone');
+  // Verify the Guided Pause Brief NEVER covers Hero's hole cards or the Flop board!
+  const pauseOverlap = await page.evaluate(() => {
+    const hero = document.querySelector('[data-testid="hero-seat-tray"]')?.getBoundingClientRect();
+    const pause = document.querySelector('[data-testid="guided-next-pause"]')?.getBoundingClientRect();
+    return { heroBottom: hero?.bottom ?? 0, pauseTop: pause?.top ?? 0 };
+  });
+  assert(
+    pauseOverlap.pauseTop >= pauseOverlap.heroBottom - 2,
+    `Guided pause dock covered hero cards: ${JSON.stringify(pauseOverlap)}`,
+  );
+  await snap(page, 'v4-01-iphone-flop-pause-brief');
+  await page.getByTestId('guided-next-btn').click();
+  await page.waitForTimeout(250);
+
+  // Tap Street Mindset Strip to open Mobile Street Game Theory + 4-Step Coach Sheet!
+  await page.getByTestId('street-mindset-strip').click();
+  const gtCoachTxt = await page.getByTestId('mobile-street-gt-card').innerText();
+  assert(gtCoachTxt.includes('FLOP') && gtCoachTxt.includes('Action Lens'), 'Mobile coach should show Flop Game Theory & Action Lens');
   const coachTxt = (await page.getByTestId('mobile-four-step-coach').innerText()).toLowerCase();
   assert(coachTxt.includes('1. hand'), 'Mobile coach should show step 1');
   assert(coachTxt.includes('2. your seat'), 'Mobile coach should show step 2');
   assert(coachTxt.includes('3. price'), 'Mobile coach should show step 3');
   await snap(page, 'v3-06-iphone-4step-coach');
-  console.log(`✓ Live Table (${tableCardsChecked} cards non-overlapping, cue="${posCue}", 4-Step Coach) passed`);
+
+  // Jump 1-tap from Coach Sheet straight into Module 5 (Street-by-Street Playbook & Interactive 4-Street Roadmap!)
+  await page.getByTestId('coach-open-street-playbook').click();
+  await page.getByTestId('street-roadmap-visual').waitFor();
+  await page.getByTestId('roadmap-street-turn').click();
+  const turnDetail = await page.getByTestId('roadmap-street-detail').innerText();
+  assert(turnDetail.includes('Polarization') && turnDetail.includes('Outs ÷ 46'), 'Turn roadmap should explain Polarization & Outs/46');
+  await page.getByTestId('roadmap-street-river').click();
+  const riverDetail = await page.getByTestId('roadmap-street-detail').innerText();
+  assert(riverDetail.includes('0 outs left'), 'River roadmap should explain 0 outs left');
+  await assertNoHorizontalOverflow(page, 'Street Roadmap iPhone');
+  const roadmapBounds = await page.evaluate(() => {
+    const art = document.querySelector('.study-reader-article')?.getBoundingClientRect();
+    const vis = document.querySelector('[data-testid="street-roadmap-visual"]')?.getBoundingClientRect();
+    return { artRight: art?.right ?? 0, visRight: vis?.right ?? 0, vw: window.innerWidth };
+  });
+  assert(
+    roadmapBounds.artRight <= roadmapBounds.vw + 1 && roadmapBounds.visRight <= roadmapBounds.vw + 1,
+    `Study reader clipped past right edge of iPhone viewport: ${JSON.stringify(roadmapBounds)}`,
+  );
+  await snap(page, 'v4-02-iphone-street-roadmap');
+  await page.getByTestId('study-check-opt-river_range').click();
+  await page.getByTestId('study-check-submit').click();
+  const riverCheckFb = await page.getByTestId('study-check-feedback').innerText();
+  assert(riverCheckFb.includes('Spot on!'), 'River probability-shift Quick Check should confirm correct answer');
+  console.log(`✓ Live Table (${tableCardsChecked} cards non-overlapping, Preflop->Flop pause brief, Street Game Theory Coach, 4-Street Roadmap) passed`);
 
   // =========================================================================
   // 2. DESKTOP (1366x820) CHECK

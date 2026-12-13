@@ -71,9 +71,9 @@ describe('Odds, EV & Strategy Guide engine', () => {
   });
 
   it('validates Subway Poker Study Guide modules and quick checks', () => {
-    expect(POKER_STUDY_MODULES).toHaveLength(4);
+    expect(POKER_STUDY_MODULES).toHaveLength(5);
     const lessons = getAllPokerStudyLessons();
-    expect(lessons.length).toBeGreaterThanOrEqual(5);
+    expect(lessons.length).toBeGreaterThanOrEqual(6);
     for (const lesson of lessons) {
       expect(lesson.keyTakeaways.length).toBeGreaterThanOrEqual(2);
       expect(lesson.quickCheck.options.some((o) => o.id === lesson.quickCheck.correctOptionId)).toBe(true);

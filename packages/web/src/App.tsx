@@ -33,6 +33,7 @@ export const App: React.FC = () => {
 
   const [section, setSection] = useState<MainSection>('welcome');
   const [learnSub, setLearnSub] = useState<LearnSubSection>('first_session');
+  const [studyInitialModId, setStudyInitialModId] = useState<string | undefined>(undefined);
   const [oddsLabTab, setOddsLabTab] = useState<OddsLabTab>('draws');
   const [activeTableId, setActiveTableId] = useState<string>('guided-main');
   const [activeTableMode, setActiveTableMode] = useState<'guided' | 'independent' | 'branched'>('guided');
@@ -438,6 +439,8 @@ export const App: React.FC = () => {
 
               {learnSub === 'study_guide' && (
                 <PokerStudyGuideView
+                  key={studyInitialModId ?? 'default'}
+                  initialModuleId={studyInitialModId}
                   lessonProgress={boot.lessonProgress}
                   onProgressSaved={handleLessonProgressSaved}
                   onOpenOddsLab={(tab) => {
@@ -476,6 +479,11 @@ export const App: React.FC = () => {
                 setSection('review');
               }}
               onOpenHandReference={() => setHandRefOpen(true)}
+              onOpenStreetPlaybook={() => {
+                setStudyInitialModId('pmod_street_flow');
+                setLearnSub('study_guide');
+                setSection('learn');
+              }}
             />
           )}
 

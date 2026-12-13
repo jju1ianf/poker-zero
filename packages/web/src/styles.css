@@ -1912,13 +1912,23 @@ body {
 /* Subway Study Guide */
 .study-guide-shell,
 .odds-lab-shell {
+  width: 100%;
   max-width: 920px;
   margin: 0 auto;
+  min-width: 0;
+}
+
+.study-reader-article,
+.study-visual-box,
+.study-check-box,
+.pos-detail-card {
+  min-width: 0;
+  max-width: 100%;
 }
 
 .study-module-grid {
   display: grid;
-  grid-template-columns: repeat(4, minmax(0, 1fr));
+  grid-template-columns: repeat(auto-fit, minmax(155px, 1fr));
   gap: 8px;
 }
 
@@ -2132,15 +2142,19 @@ body {
 
 .study-formula-box {
   font-family: var(--font-mono);
-  font-size: 13.5px;
-  padding: 10px 13px;
+  font-size: 13px;
+  padding: 10px 12px;
   border-radius: 7px;
   background: #0e161d;
   border: 1px solid rgba(217, 164, 65, 0.32);
   color: var(--accent-gold);
+  overflow-wrap: anywhere;
+  max-width: 100%;
 }
 
 .study-table-wrap {
+  width: 100%;
+  max-width: 100%;
   overflow-x: auto;
   border: 1px solid var(--border-subtle);
   border-radius: 8px;
@@ -2406,5 +2420,140 @@ body {
     padding: 4px 6px;
     font-size: 11px;
     gap: 3px;
+  }
+}
+
+
+/* ================= V4 STREET-BY-STREET FLOW & GAME THEORY COACH ================= */
+
+.progress-bar-fill {
+  background: var(--accent-gold) !important;
+}
+
+.street-mindset-strip {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  width: 100%;
+  padding: 6px 10px;
+  margin-bottom: 6px;
+  border-radius: 7px;
+  border: 1px solid rgba(217, 164, 65, 0.32);
+  background: rgba(217, 164, 65, 0.08);
+  color: var(--text-primary);
+  font-size: 12px;
+  text-align: left;
+  transition: background 0.14s ease, border-color 0.14s ease;
+}
+
+.street-mindset-strip:hover {
+  background: rgba(217, 164, 65, 0.15);
+  border-color: var(--accent-gold);
+}
+
+.street-mindset-text {
+  font-weight: 600;
+  color: var(--text-primary);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.street-mindset-cta {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  flex-shrink: 0;
+  color: var(--accent-gold);
+  font-weight: 700;
+  font-size: 11.5px;
+}
+
+.guided-street-brief {
+  padding: 10px 12px;
+  border-radius: 8px;
+  background: #101920;
+  border: 1px solid var(--border-subtle);
+  line-height: 1.45;
+}
+
+.guided-prob-pill {
+  display: inline-block;
+  width: fit-content;
+  font-family: var(--font-mono);
+  font-size: 11.5px;
+  padding: 3px 8px;
+  border-radius: 5px;
+  background: rgba(217, 164, 65, 0.14);
+  border: 1px solid rgba(217, 164, 65, 0.36);
+  color: var(--accent-gold);
+}
+
+.guided-pause-note {
+  padding: 8px 11px;
+  border-radius: 7px;
+  background: rgba(44, 180, 128, 0.11);
+  border-left: 3px solid var(--accent-emerald);
+  font-size: 12.5px;
+  color: var(--text-primary);
+  line-height: 1.45;
+}
+
+.street-gt-card {
+  border-color: rgba(217, 164, 65, 0.34);
+  background: rgba(217, 164, 65, 0.06);
+}
+
+.street-roadmap-tabs {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 6px;
+}
+
+.four-street-bridge {
+  padding: 12px 13px;
+  border-radius: 9px;
+  background: #101920;
+  border: 1px solid var(--border-subtle);
+}
+
+.four-street-bridge-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 8px;
+}
+
+.four-street-bridge-grid > div {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  padding: 8px 9px;
+  border-radius: 7px;
+  background: var(--bg-surface);
+  border: 1px solid rgba(255, 255, 255, 0.06);
+  font-size: 12.5px;
+  color: var(--text-secondary);
+  line-height: 1.4;
+}
+
+.four-street-bridge-grid strong {
+  color: var(--accent-gold);
+  font-size: 12.5px;
+}
+
+@media (max-width: 720px) {
+  .street-roadmap-tabs {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
+  /* Guided Pause card sits cleanly BELOW the felt so it NEVER covers Hero's cards or the Flop/Turn/River! */
+  .thumb-action-dock.guided-pause-dock {
+    position: static;
+    bottom: auto;
+  }
+
+  .study-reader-article {
+    overflow-x: hidden;
   }
 }
