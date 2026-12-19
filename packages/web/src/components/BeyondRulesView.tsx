@@ -14,6 +14,7 @@ import { Term } from './GlossaryTerm';
 import { PlayingCard } from './PlayingCard';
 
 interface BeyondRulesViewProps {
+  initialModule?: string;
   lessonProgress: LessonProgressRow[];
   fourColor: boolean;
   onProgressSaved: (row: LessonProgressRow) => void;
@@ -22,11 +23,12 @@ interface BeyondRulesViewProps {
 const RANKS_HEADER = ['A', 'K', 'Q', 'J', 'T', '9', '8', '7', '6', '5', '4', '3', '2'];
 
 export const BeyondRulesView: React.FC<BeyondRulesViewProps> = ({
+  initialModule,
   lessonProgress,
   fourColor,
   onProgressSaved,
 }) => {
-  const [activeId, setActiveId] = useState<string>(BEYOND_RULES_MODULES[0].id);
+  const [activeId, setActiveId] = useState<string>(initialModule ?? BEYOND_RULES_MODULES[0].id);
   const completedSet = useMemo(
     () => new Set(lessonProgress.filter((l) => l.status === 'completed').map((l) => l.lessonId)),
     [lessonProgress],
@@ -34,18 +36,13 @@ export const BeyondRulesView: React.FC<BeyondRulesViewProps> = ({
   const activeModule =
     BEYOND_RULES_MODULES.find((m) => m.id === activeId) ?? BEYOND_RULES_MODULES[0];
 
-  const handleSelect = (id: string) => {
-    setActiveId(id);
-    api
-      .updateResume({
-        hasStarted: true,
-        section: 'learn',
-        routeKey: `beyond_${id}`,
-        label: `Beyond the Rules · ${BEYOND_RULES_MODULES.find((m) => m.id === id)?.title ?? ''}`,
-        stateJson: { moduleId: id },
-      })
-      .catch(() => {});
-  };
+  const handleSelect = setActiveId;
+  React.useEffect(() => {
+    api.updateResume({
+      hasStarted:true, section:'learn',routeKey:`beyond_${activeModule.id}`,
+      label:activeModule.title, stateJson:{moduleId:activeModule.id},
+    }).catch(()=>{});
+  },[activeModule]);
 
   return (
     <div className="stack-md" style={{ maxWidth: 1120, margin: '0 auto' }}>

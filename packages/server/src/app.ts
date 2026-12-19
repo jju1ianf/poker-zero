@@ -247,6 +247,14 @@ export function createApp(db: PokerDatabase, options?: { staticDir?: string }): 
     res.json(db.getAnalytics());
   });
 
+  app.post('/api/live-table', (req, res) => {
+    try {
+      res.json(db.liveTable(req.body,makeId('live'),makeId('seed')));
+    } catch (error) {
+      res.status(400).json({ error:(error as Error).message });
+    }
+  });
+
   // --- Table endpoints ---
   app.get('/api/table/:tableId', (req: Request, res: Response) => {
     const row = db.getActiveTable(param(req, 'tableId'));

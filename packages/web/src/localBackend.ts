@@ -1,3 +1,4 @@
+import { backupData, LIVE_ID, liveResume, liveView, runLiveRequest, LiveRequest } from '@poker-zero/poker-engine';
 import {
   BOT_PROFILES,
   BotArchetype,
@@ -170,21 +171,19 @@ function createEmptyStore(): OfflineStore {
 function loadStore(): OfflineStore {
   try {
     const raw = window.localStorage.getItem(STORAGE_KEY);
-    if (!raw) return createEmptyStore();
-    const parsed = JSON.parse(raw) as Partial<OfflineStore>;
     const empty = createEmptyStore();
-    return {
-      ...empty,
-      ...parsed,
-      activeTables: parsed.activeTables ?? {},
-      hands: parsed.hands ?? {},
-      lessonProgress: parsed.lessonProgress ?? [],
-      skillAttempts: parsed.skillAttempts ?? [],
-      decisionSessions: parsed.decisionSessions ?? {},
-      decisionAttempts: parsed.decisionAttempts ?? {},
-    };
+    if (raw === null) return empty;
+    const parsed = JSON.parse(raw);
+    const object = (v: unknown) => !!v && typeof v === 'object' && !Array.isArray(v);
+    if (!object(parsed) || !object(parsed.settings) || !object(parsed.resumeState) ||
+        !Array.isArray(parsed.lessonProgress) || !Array.isArray(parsed.skillAttempts) ||
+        !object(parsed.hands) || !object(parsed.activeTables) ||
+        ['decisionSessions','decisionAttempts'].some(k => k in parsed && !object(parsed[k]))) {
+      throw new Error('Invalid save');
+    }
+    return {...empty, ...parsed, settings: {...empty.settings,...parsed.settings}};
   } catch {
-    return createEmptyStore();
+    throw new Error('Cannot read saved progress on this device. Your data has been left untouched. Check browser storage and retry.');
   }
 }
 
@@ -192,7 +191,7 @@ function saveStore(store: OfflineStore): void {
   try {
     window.localStorage.setItem(STORAGE_KEY, JSON.stringify(store));
   } catch {
-    // Ignore quota edge cases
+    throw new Error('Could not save on this device. Free up storage and retry before closing the app.');
   }
 }
 
@@ -465,6 +464,21 @@ function startOrCreateTable(
 
 /** 100% in-browser offline backend powered by @poker-zero/poker-engine + localStorage */
 export const localBackend = {
+  async liveTable(command:LiveRequest) {
+    const store=loadStore();
+    const prev=store.activeTables[LIVE_ID];
+    const now=new Date().toISOString();
+    const row=runLiveRequest(prev, command, {id:makeId('live'),seed:makeId('seed'),now});
+    const result=liveView(row);
+    if(row!==prev){
+      store.activeTables[LIVE_ID]={...row,tableId:LIVE_ID,mode:'independent',updatedAt:now};
+      persistHandInStore(store,row.record,row.state.isComplete);
+    }
+    store.resumeState={...liveResume(row),updatedAt:now};
+    saveStore(store);
+    return result;
+  },
+
   async bootstrap(): Promise<BootstrapData> {
     const store = loadStore();
     return {
@@ -883,16 +897,7 @@ export const localBackend = {
   },
 
   async importBackup(raw: unknown) {
-    if (!raw || typeof raw !== 'object') throw new Error('Import payload must be a JSON object.');
-    const obj = raw as Record<string, unknown>;
-    if (obj.app !== 'poker-zero') throw new Error('Invalid backup file: expected app === "poker-zero".');
-    if (obj.schemaVersion !== 1 && obj.schemaVersion !== 2) {
-      throw new Error(`Unsupported schemaVersion: ${String(obj.schemaVersion)}`);
-    }
-    const data = obj.data as Record<string, unknown>;
-    if (!data || !Array.isArray(data.lessonProgress) || !Array.isArray(data.hands)) {
-      throw new Error('Invalid backup file structure.');
-    }
+    const data = backupData(raw);
     const next = createEmptyStore();
     if (data.settings) next.settings = data.settings as UserSettings;
     if (data.resumeState) next.resumeState = data.resumeState as ResumeState;

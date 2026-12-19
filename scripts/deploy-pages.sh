@@ -5,23 +5,29 @@ export PATH="/opt/homebrew/bin:/usr/local/bin:$PATH"
 REPO_ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 cd "$REPO_ROOT"
 
-npm run build
-
-TMP_DIR="$(mktemp -d)"
-trap 'rm -rf "$TMP_DIR"' EXIT
-
-cp -R packages/web/dist/. "$TMP_DIR/"
-touch "$TMP_DIR/.nojekyll"
-
-REMOTE_URL="$(git remote get-url origin)"
-
-cd "$TMP_DIR"
-git init -q
-git config user.name "jju1ianf"
-git config user.email "jju1ianf@users.noreply.github.com"
-git checkout -q -b gh-pages
-git add -A
-git commit -q -m "Deploy Poker Zero offline PWA to GitHub Pages"
-git push -f "$REMOTE_URL" gh-pages:gh-pages
-
-echo "✓ Pushed dist/ to gh-pages branch!"
+# Publish the tested static bundle on top of the current Pages history.
+git fetch origin main gh-pages
+source_ref="$(git rev-parse HEAD)"
+if [[ "$source_ref" != "$(git rev-parse origin/main)" || -n "$(git status --porcelain)" ]]; then
+  echo 'Deploy a clean checkout of the published main commit.' >&2
+  exit 1
+fi
+tmp_dir="$(mktemp -d)"
+pages="$tmp_dir/pages"
+cleanup() {
+  if [[ -e "$pages/.git" ]]; then git worktree remove --force "$pages"; fi
+  rm -rf "$tmp_dir"
+  npm run build
+}
+trap cleanup EXIT
+npm --workspace=@poker-zero/poker-engine run build
+VITE_STATIC_MODE=true npm --workspace=@poker-zero/web run build
+OFFLINE_SHOT_DIR="$tmp_dir/screens" node e2e/offline-iphone.mjs
+git worktree add --detach "$pages" origin/gh-pages
+git -C "$pages" rm -rq --ignore-unmatch -- assets index.html manifest.webmanifest sw.js apple-touch-icon.png icon-192.png icon-512.png
+cp -R packages/web/dist/. "$pages/"
+touch "$pages/.nojekyll"
+git -C "$pages" add -A
+git -C "$pages" commit -m "Deploy offline Poker Zero from ${source_ref:0:12}"
+git -C "$pages" push origin HEAD:gh-pages
+echo "Published $(git -C "$pages" rev-parse HEAD) from $source_ref"

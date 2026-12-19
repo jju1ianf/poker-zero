@@ -20,7 +20,8 @@ import {
   Scale,
   TrendingUp,
 } from 'lucide-react';
-import { PreOutcomeDecisionRecord, preOutcomeStore } from '../api';
+import { reportStorageError } from '../storage';
+import { api, PreOutcomeDecisionRecord, preOutcomeStore } from '../api';
 import { PlayingCard } from './PlayingCard';
 
 export type WouldYouCallTab = 'resulting' | 'pricing' | 'updating' | 'variance';
@@ -43,6 +44,10 @@ export const WouldYouCallView: React.FC<WouldYouCallViewProps> = ({
   onDataUpdated,
 }) => {
   const [tab, setTab] = useState<WouldYouCallTab>(initialTab);
+  React.useEffect(() => {
+    api.updateResume({hasStarted:true, section:'drills', routeKey:'would_you_call',
+      label: `Would you call? · ${tab.replaceAll('_', ' ')}`, stateJson:{tab}}).catch(() => {});
+  }, [tab]);
   const [showMath, setShowMath] = useState(false);
 
   // ============================================================================
@@ -72,7 +77,7 @@ export const WouldYouCallView: React.FC<WouldYouCallViewProps> = ({
       try {
         window.localStorage.setItem(SESSION_STATE_KEY, JSON.stringify(savedDecision));
       } catch {
-        // ignore
+        reportStorageError();
       }
     }
   }, [savedDecision]);

@@ -9,7 +9,7 @@ import { chromium } from 'playwright-core';
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
 const repoRoot = path.resolve(__dirname, '..');
-const screenshotDir = path.join(repoRoot, 'e2e', 'screenshots');
+const screenshotDir = process.env.WALK_SHOT_DIR || path.join(repoRoot, 'e2e', 'screenshots');
 fs.mkdirSync(screenshotDir, { recursive: true });
 
 const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'poker-zero-e2e-'));
@@ -70,6 +70,7 @@ try {
   const context = await browser.newContext({ viewport: { width: 1366, height: 820 } });
   const page = await context.newPage();
 
+  page.setDefaultTimeout(6500);
   const consoleErrors = [];
   page.on('pageerror', (err) => consoleErrors.push(err.message));
   page.on('console', (msg) => {
@@ -83,16 +84,16 @@ try {
   await page.screenshot({ path: path.join(screenshotDir, '01-welcome.png') });
   console.log('✓ 1. Welcome screen shows "I’ve never played"');
 
-  // 2. Opening lesson Step 1: tap Queen of Clubs -> plain-text readout
+  // 2. Opening lesson Step 1: tap Eight of Hearts -> plain-text readout
   await startBtn.click();
-  await page.getByRole('button', { name: 'queen of clubs' }).click();
+  await page.getByRole('button', { name: 'eight of hearts' }).click();
   const readout = await page.getByTestId('card-plain-readout').textContent();
-  assert(readout?.toLowerCase().includes('queen of clubs'), `Expected queen of clubs readout, got ${readout}`);
+  assert(readout?.toLowerCase().includes('eight of hearts'), `Expected eight of hearts readout, got ${readout}`);
   await page.screenshot({ path: path.join(screenshotDir, '02-step1-card-reading.png') });
-  console.log('✓ 2. Step 1 card reading works ("queen of clubs")');
+  console.log('✓ 2. Step 1 card reading works ("eight of hearts")');
 
   // 3. Step 2: Pair -> swap to 5♥ -> intentionally answer YES (make a mistake!) -> see correction -> pick 8♠ to make pair again
-  await page.getByTestId('step1-next').click();
+  await page.getByTestId('step1-common-rank').click();
   await page.getByTestId('step2-swap-to-5h').click();
   await page.getByTestId('step2-answer-yes').click();
   const feedback = await page.getByTestId('step2-feedback').textContent();
@@ -103,7 +104,12 @@ try {
   console.log('✓ 3. Step 2 pair mistake correction & card replacement verified');
 
   // 4. Step 3: Pair of 4s vs Ace-High -> pick Group A -> reopen explanation -> fresh example
-  await page.getByTestId('step2-next').click();
+  await page.getByTestId('step1-to-guided-hand').click();
+  await page.getByTestId('first-hand-fold-btn').click();
+  assert.match(await page.getByTestId('first-hand-showdown').innerText(), /without showing/);
+  assert.equal(await page.getByRole('button',{name:'ace of spades'}).count(),0);
+  await page.getByRole('button',{name:/Next · Suits/}).click();
+  await page.getByRole('button',{name:/Jump to 4/}).click();
   await page.getByTestId('step3-pick-left').click();
   await page.getByTestId('step3-toggle-explanation').click();
   await page.getByTestId('step3-toggle-explanation').click();
@@ -111,13 +117,8 @@ try {
   await page.getByTestId('step3-pick-left').click();
   console.log('✓ 4. Step 3 pair vs high card + explanation toggle + fresh example verified');
 
-  // 5. Step 4: Two meanings of "hand"
-  await page.getByTestId('step3-next').click();
-  await page.getByTestId('step4-pick-round').click();
-  console.log('✓ 5. Step 4 two meanings of "hand" verified');
-
-  // 6. Step 5: Face-up table demo -> select 5 cards (8h, 8d, Kc, Js, 9s) -> confirm -> choose guided round with Hand Reference open
-  await page.getByTestId('step4-next').click();
+  // Select the best five and verify a completed checkpoint.
+  await page.getByRole('button',{name:/Jump to 5/}).click();
   for (const label of [
     'eight of hearts',
     'eight of diamonds',
@@ -129,17 +130,22 @@ try {
   }
   await page.getByTestId('step5-confirm-hand').click();
   const demoResult = await page.getByTestId('step5-result').textContent();
-  assert(demoResult?.includes('You win'), `Expected win on face-up demo, got ${demoResult}`);
+  assert(demoResult?.includes('Your best five'), `Expected win on face-up demo, got ${demoResult}`);
+  await page.waitForFunction(async () => {
+    const b = await (await fetch('/api/bootstrap')).json();
+    return b.lessonProgress.some(l=>l.lessonId==='first_session' && l.status==='completed');
+  });
   await page.screenshot({ path: path.join(screenshotDir, '04-step5-faceup-demo.png') });
   console.log('✓ 6. Step 5 face-up table demonstration verified');
 
   // 7. Launch slow guided round with Hand Reference open -> verify drawer -> close drawer without losing place -> ask progressive hint -> finish guided hand!
-  await page.getByTestId('next-step-guided-round').click();
+  await page.getByRole('button',{name:'Play Guided Table'}).click();
   await page.getByRole('dialog', { name: 'Poker Hand Rankings Reference' }).waitFor({ state: 'visible' });
   await page.getByRole('button', { name: 'Close Hand Reference' }).click();
   await page.getByTestId('beginner-hud-panel').waitFor({ state: 'visible' });
   await page.getByTestId('give-me-hint-btn').click();
-  await page.getByTestId('progressive-hint-box').waitFor({ state: 'visible' });
+  await page.getByTestId('coach-sheet').getByTestId('progressive-hint-box').waitFor();
+  await page.getByRole('button',{name:'Close coach'}).click();
   await page.screenshot({ path: path.join(screenshotDir, '05-guided-table.png') });
 
   // Finish the guided hand by calling/checking to showdown
@@ -147,14 +153,16 @@ try {
     if (await page.getByTestId('hand-complete-panel').isVisible()) break;
     const checkBtn = page.getByTestId('action-btn-check');
     const callBtn = page.getByTestId('action-btn-call');
-    if (await checkBtn.isVisible()) {
+    if (await page.getByTestId('guided-next-btn').isVisible()) {
+      await page.getByTestId('guided-next-btn').click();
+    } else if (await checkBtn.isVisible()) {
       await checkBtn.click();
     } else if (await callBtn.isVisible()) {
       await callBtn.click();
     } else {
       break;
     }
-    await page.waitForTimeout(120);
+    await page.waitForTimeout(300);
   }
   await page.getByTestId('hand-complete-panel').waitFor({ state: 'visible' });
   console.log('✓ 7. Guided hand played to completion with progressive hints & Hand Reference');

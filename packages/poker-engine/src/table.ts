@@ -14,7 +14,7 @@ export type BotArchetype =
 export interface TableConfig {
   smallBlind: number;
   bigBlind: number;
-  /** Number of seats (2 to 6) */
+  /** Number of seats (2 to 9) */
   seatCount: number;
 }
 
@@ -220,6 +220,9 @@ export function assignPositionLabels(seatCount: number, buttonSeat: number): str
     4: ['BTN', 'SB', 'BB', 'UTG'],
     5: ['BTN', 'SB', 'BB', 'UTG', 'CO'],
     6: ['BTN', 'SB', 'BB', 'UTG', 'HJ', 'CO'],
+    7: ['BTN','SB','BB','UTG','LJ','HJ','CO'],
+    8: ['BTN','SB','BB','UTG','UTG+1','LJ','HJ','CO'],
+    9: ['BTN','SB','BB','UTG','UTG+1','MP','LJ','HJ','CO'],
   };
   const seq = orderByCount[seatCount] ?? ['BTN', 'SB', 'BB', 'UTG', 'HJ', 'CO'];
   for (let offset = 0; offset < seatCount; offset++) {
@@ -349,8 +352,8 @@ export function createHand(params: {
   customDeckIds?: string[];
 }): TableState {
   const { handId, seed, config, buttonSeat, players: setups, customDeckIds } = params;
-  if (setups.length < 2 || setups.length > 6) {
-    throw new Error(`NLHE table supports 2 to 6 players, received ${setups.length}`);
+  if (setups.length < 2 || setups.length > 9) {
+    throw new Error(`NLHE table supports 2 to 9 players, received ${setups.length}`);
   }
   const n = setups.length;
   const deck = customDeckIds ? buildCustomDeck(customDeckIds, seed) : shuffleDeck(seed);
@@ -402,14 +405,15 @@ export function createHand(params: {
   const sbPosted = postBlind(sbSeat, config.smallBlind);
   const bbPosted = postBlind(bbSeat, config.bigBlind);
 
-  const currentBet = Math.max(sbPosted, bbPosted);
+  // The bring-in remains a full blind when a short BB posts for less in a multiway pot.
+  const actionPossible = players.filter(p => !p.allIn).length > 1;
+  const currentBet = actionPossible ? config.bigBlind : Math.max(sbPosted, bbPosted);
   const pot = sbPosted + bbPosted;
   const pots = calculateSidePots(players);
 
-  const firstPreflopSearchFrom = n === 2 ? bbSeat : bbSeat;
   // In HU: (bbSeat + 1) % 2 === sbSeat === buttonSeat.
   // In 3+: (bbSeat + 1) % n === UTG.
-  const actingSeat = findNextActingSeat(players, firstPreflopSearchFrom, currentBet);
+  const actingSeat = findNextActingSeat(players, bbSeat, currentBet);
 
   const state: TableState = {
     handId,
@@ -465,7 +469,8 @@ export function getLegalActions(state: TableState): LegalActions | null {
   const maxBet = canBet ? player.stack : 0;
 
   // Can raise when facing a bet, has chips beyond calling, AND raising wasn't closed by a short all-in
-  const hasChipsBeyondCall = state.currentBet > 0 && player.stack > toCall;
+  const opponentCanRespond = state.players.some(p => p.seat !== player.seat && !p.folded && !p.allIn);
+  const hasChipsBeyondCall = opponentCanRespond && state.currentBet > 0 && player.stack > toCall;
   const raiseBlockedByShortAllIn = hasChipsBeyondCall && !player.canRaiseThisStreet;
   const canRaise = hasChipsBeyondCall && player.canRaiseThisStreet;
 
@@ -744,6 +749,10 @@ export function assertChipConservation(state: TableState): void {
 }
 
 export function applyAction(prevState: TableState, input: PlayerActionInput): TableState {
+  return applyStep(prevState, input);
+}
+
+function applyStep(prevState: TableState, input: PlayerActionInput, recorded?: ActionRecord): TableState {
   if (prevState.isComplete || prevState.actingSeat === null) {
     throw new Error('Cannot apply action to a completed hand');
   }
@@ -754,6 +763,15 @@ export function applyAction(prevState: TableState, input: PlayerActionInput): Ta
 
   const state = cloneState(prevState);
   const player = state.players[state.actingSeat!];
+  // Some older histories contain a raise against an already all-in opponent
+  // or a raise after cumulative short bets. Only replay an exact recorded amount.
+  if (recorded?.type === 'raise' && !legal.canRaise && recorded.seat === player.seat &&
+      recorded.street === state.street && recorded.potBefore === state.pot &&
+      recorded.totalBet === player.streetBet + recorded.addedAmount &&
+      recorded.totalBet > state.currentBet && recorded.addedAmount <= player.stack) {
+    legal.canRaise = true;
+    legal.minRaiseTo = legal.maxRaiseTo = recorded.totalBet;
+  }
   const potBefore = state.pot;
   let addedAmount = 0;
 
@@ -781,7 +799,8 @@ export function applyAction(prevState: TableState, input: PlayerActionInput): Ta
     }
     case 'bet': {
       if (!legal.canBet) throw new Error('Illegal action: cannot bet when a bet already exists');
-      const betAmount = Math.round(input.amount ?? legal.minBet);
+      const betAmount = input.amount ?? legal.minBet;
+      if (!Number.isSafeInteger(betAmount)) throw new Error("Illegal bet amount: use whole chips");
       if (betAmount < legal.minBet || betAmount > legal.maxBet) {
         throw new Error(
           `Illegal bet amount ${betAmount}: must be between ${legal.minBet} and ${legal.maxBet}`,
@@ -823,7 +842,8 @@ export function applyAction(prevState: TableState, input: PlayerActionInput): Ta
             : 'Illegal action: cannot raise in this spot',
         );
       }
-      const raiseTo = Math.round(input.amount ?? legal.minRaiseTo);
+      const raiseTo = input.amount ?? legal.minRaiseTo;
+      if (!Number.isSafeInteger(raiseTo)) throw new Error("Illegal raise-to amount: use whole chips");
       if (raiseTo < legal.minRaiseTo || raiseTo > legal.maxRaiseTo) {
         throw new Error(
           `Illegal raise-to amount ${raiseTo}: must be between ${legal.minRaiseTo} and ${legal.maxRaiseTo}`,
@@ -838,27 +858,18 @@ export function applyAction(prevState: TableState, input: PlayerActionInput): Ta
       player.hasActedThisStreet = true;
 
       state.currentBet = raiseTo;
-      const incrementFromLastFull = raiseTo - state.lastFullBetLevel;
-      const incrementFromPrev = raiseTo - previousBet;
-      const isFullRaise = incrementFromLastFull >= state.lastFullRaiseSize;
-
-      if (isFullRaise) {
-        state.lastFullRaiseSize = Math.max(state.lastFullRaiseSize, incrementFromPrev, incrementFromLastFull);
+      const increment = raiseTo - previousBet;
+      // Several short all-ins can reopen betting for one caller and not another.
+      // Only a single full raise changes the minimum increment.
+      if (increment >= state.lastFullRaiseSize) {
+        state.lastFullRaiseSize = increment;
         state.lastFullBetLevel = raiseTo;
-        for (const other of state.players) {
-          if (other.seat === player.seat || other.folded || other.allIn) continue;
-          other.hasActedThisStreet = false;
-          other.canRaiseThisStreet = true;
-        }
-      } else {
-        // Short all-in raise: players who already acted at lastFullBetLevel can call/fold but NOT re-raise
-        for (const other of state.players) {
-          if (other.seat === player.seat || other.folded || other.allIn) continue;
-          if (other.hasActedThisStreet) {
-            other.canRaiseThisStreet = false;
-          }
-          other.hasActedThisStreet = false;
-        }
+      }
+      for (const other of state.players) {
+        if (other.seat === player.seat || other.folded || other.allIn) continue;
+        const unacted = !other.hasActedThisStreet && other.canRaiseThisStreet;
+        other.canRaiseThisStreet = unacted || raiseTo - other.streetBet >= state.lastFullRaiseSize;
+        other.hasActedThisStreet = false;
       }
       break;
     }
@@ -892,6 +903,13 @@ export function applyAction(prevState: TableState, input: PlayerActionInput): Ta
     return resolveFoldWin(state);
   }
 
+  const able = livePlayers.filter(p => !p.allIn);
+  if (able.length === 1) {
+    // Once the field folds to a short blind, there is no side pot left to contest.
+    state.currentBet = Math.max(...livePlayers.map(p => p.streetBet));
+    if (able[0].streetBet >= state.currentBet) return runOutToShowdown(state);
+  }
+
   // Check if another player still needs to act on this street
   const nextSeat = findNextActingSeat(state.players, player.seat, state.currentBet);
   if (nextSeat !== null) {
@@ -918,13 +936,13 @@ export function replayHandToStep(record: HandRecord, stepCount: number): TableSt
   const clamped = Math.max(0, Math.min(stepCount, record.actions.length));
   for (let i = 0; i < clamped; i++) {
     const a = record.actions[i];
-    state = applyAction(state, {
+    state = applyStep(state, {
       type: a.type,
       amount: a.type === 'bet' || a.type === 'raise' ? a.totalBet : undefined,
       usedHint: a.usedHint,
       markedForReview: a.markedForReview,
       note: a.note,
-    });
+    }, a);
   }
   return state;
 }

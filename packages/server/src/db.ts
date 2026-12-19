@@ -1,3 +1,4 @@
+import { backupData, LIVE_ID, liveResume, liveView, runLiveRequest, LiveRequest } from '@poker-zero/poker-engine';
 import fs from 'node:fs';
 import path from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
@@ -453,6 +454,26 @@ export class PokerDatabase {
         row.updatedAt,
       );
     return row;
+  }
+
+  // The table cursor, instructor feedback and replay must describe the same action.
+  public liveTable(command: LiveRequest, handId: string, seed: string) {
+    this.db.exec('BEGIN IMMEDIATE');
+    try {
+      const prev = this.getActiveTable(LIVE_ID);
+      const row = runLiveRequest(prev,command,{id:handId,seed,now:new Date().toISOString()});
+      const result = liveView(row);
+      if (row !== prev) {
+        this.saveActiveTable({...row,tableId:LIVE_ID,mode:'independent'});
+        this.saveHand(row.record,row.state.isComplete);
+      }
+      this.updateResumeState(liveResume(row));
+      this.db.exec('COMMIT');
+      return result;
+    } catch (error) {
+      this.db.exec('ROLLBACK');
+      throw error;
+    }
   }
 
   public saveActiveTable(row: Omit<ActiveTableRow, 'updatedAt'>): ActiveTableRow {
@@ -1017,39 +1038,7 @@ export class PokerDatabase {
   }
 
   public importAllData(raw: unknown): { importedHands: number; importedLessons: number; importedAttempts: number } {
-    if (!raw || typeof raw !== 'object') {
-      throw new Error('Import payload must be a JSON object.');
-    }
-    const obj = raw as Record<string, unknown>;
-    if (obj.app !== 'poker-zero') {
-      throw new Error('Invalid backup file: expected app === "poker-zero".');
-    }
-    if (obj.schemaVersion !== 1 && obj.schemaVersion !== SCHEMA_VERSION) {
-      throw new Error(`Unsupported schemaVersion: expected 1 or ${SCHEMA_VERSION}, got ${String(obj.schemaVersion)}.`);
-    }
-    if (!obj.data || typeof obj.data !== 'object') {
-      throw new Error('Invalid backup file: missing "data" section.');
-    }
-
-    const data = obj.data as Record<string, unknown>;
-    if (
-      !data.settings ||
-      !data.resumeState ||
-      !Array.isArray(data.lessonProgress) ||
-      !Array.isArray(data.hands) ||
-      !Array.isArray(data.activeTables) ||
-      !Array.isArray(data.skillAttempts)
-    ) {
-      throw new Error('Invalid backup file: missing required collections (settings, resumeState, lessonProgress, hands, activeTables, skillAttempts).');
-    }
-
-    // Validate hand records structurally before touching the DB
-    for (const h of data.hands as SavedHandRow[]) {
-      if (!h.handId || !h.record || !Array.isArray(h.record.initialPlayers) || !Array.isArray(h.record.actions)) {
-        throw new Error(`Invalid hand entry in backup: ${String(h?.handId)}`);
-      }
-    }
-
+    const data = backupData(raw);
     this.db.exec('BEGIN TRANSACTION');
     try {
       this.db.exec('DELETE FROM lesson_progress');

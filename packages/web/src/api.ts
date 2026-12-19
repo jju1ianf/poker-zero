@@ -1,4 +1,6 @@
+import { reportStorageError } from './storage';
 import type {
+  LiveView, LiveRequest,
   ActionRecord,
   BeginnerHud,
   Card,
@@ -224,7 +226,7 @@ async function detectBackendMode(): Promise<'server' | 'offline'> {
 
   detectionPromise = (async () => {
     // Only probe /api/health if browser is online AND we are on a local host or http(s) origin
-    if (typeof navigator !== 'undefined' && navigator.onLine === false) {
+    if (import.meta.env.VITE_STATIC_MODE === 'true' || (typeof navigator !== 'undefined' && navigator.onLine === false)) {
       backendMode = 'offline';
       return 'offline';
     }
@@ -274,32 +276,46 @@ async function request<T>(url: string, options?: RequestInit): Promise<T> {
 
 async function route<T>(serverCall: () => Promise<T>, offlineCall: () => Promise<T>): Promise<T> {
   const mode = await detectBackendMode();
-  if (mode === 'offline') return offlineCall();
   try {
-    return await serverCall();
+    return await (mode === 'offline' ? offlineCall() : serverCall());
   } catch (err) {
-    // If network dropped mid-session, fall back smoothly on bootstrap
-    if (err instanceof TypeError) {
-      backendMode = 'offline';
-      return offlineCall();
+    // A dropped response may already have committed. Never repeat the write in another database.
+    if (mode === 'server' && err instanceof TypeError) {
+      reportStorageError('Lost the local server. Reconnect and reload to check your last save.');
+    } else if (err instanceof Error && /^(Cannot read saved progress|Could not save on this device)/.test(err.message)) {
+      reportStorageError(err.message);
     }
     throw err;
   }
 }
 
+// Rapid taps must reach SQLite in order. A failed write must not block the next one.
+let pending = Promise.resolve();
+function saveInOrder<T>(write: () => Promise<T>) {
+  const result = pending.then(write);
+  pending = result.then(() => {}, () => {});
+  return result;
+}
+
 export const api = {
-  bootstrap: () =>
-    route(() => request<BootstrapData>('/api/bootstrap'), () => localBackend.bootstrap()),
+  liveTable: (command:LiveRequest) => saveInOrder(()=>route(
+    ()=>request<LiveView>('/api/live-table',{method:'POST',body:JSON.stringify(command)}),
+    ()=>localBackend.liveTable(command),
+  )),
+  bootstrap: async () => {
+    await pending;
+    return route(() => request<BootstrapData>('/api/bootstrap'), () => localBackend.bootstrap());
+  },
   updateSettings: (patch: Partial<UserSettings>) =>
     route(
       () => request<UserSettings>('/api/settings', { method: 'PUT', body: JSON.stringify(patch) }),
       () => localBackend.updateSettings(patch),
     ),
   updateResume: (patch: Partial<ResumeState>) =>
-    route(
+    saveInOrder(() => route(
       () => request<ResumeState>('/api/resume', { method: 'PUT', body: JSON.stringify(patch) }),
       () => localBackend.updateResume(patch),
-    ),
+    )),
   saveLessonProgress: (
     lessonId: string,
     body: {
@@ -309,14 +325,14 @@ export const api = {
       completedIndependently?: boolean;
     },
   ) =>
-    route(
+    saveInOrder(() => route(
       () =>
         request<LessonProgressRow>(`/api/lessons/progress/${encodeURIComponent(lessonId)}`, {
           method: 'PUT',
           body: JSON.stringify(body),
         }),
       () => localBackend.saveLessonProgress(lessonId, body),
-    ),
+    )),
   recordAttempt: (body: {
     skillKey: string;
     source: 'lesson' | 'workshop' | 'drill' | 'table';
@@ -631,7 +647,7 @@ export const preOutcomeStore = {
     try {
       window.localStorage.setItem(PRE_OUTCOME_KEY, JSON.stringify(next));
     } catch {
-      // ignore quota edge case
+      reportStorageError();
     }
     return next;
   },
@@ -640,7 +656,7 @@ export const preOutcomeStore = {
     try {
       window.localStorage.setItem(PRE_OUTCOME_KEY, JSON.stringify(next));
     } catch {
-      // ignore
+      reportStorageError();
     }
     return next;
   },

@@ -693,7 +693,9 @@ export function analyzeDraws(holeCards: readonly Card[], board: readonly Card[])
     }
     if (
       !alreadyStraightOrBetter &&
-      (nextEval.category === 'straight' || nextEval.category === 'straight_flush')
+      (nextEval.category === 'straight' || nextEval.category === 'straight_flush') &&
+      // Completing the board alone gives everyone a straight. It isn't a private draw.
+      (board.length < 4 || nextEval.score > evaluateBestFive([...board, nextCard]).best.score)
     ) {
       straightOuts.push(nextCard);
       combinedMap.set(nextCard.id, nextCard);

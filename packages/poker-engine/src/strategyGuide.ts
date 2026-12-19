@@ -66,7 +66,7 @@ export const POKER_STUDY_MODULES: readonly PokerStudyModule[] = [
         keyTakeaways: [
           'The Dealer Button (BTN) is the BEST seat at the table — you act LAST on the Flop, Turn, and River.',
           'Under the Gun (UTG, left of Big Blind) is the hardest preflop seat — 5 players still act behind you.',
-          'Postflop, action ALWAYS starts with the Small Blind (first active player left of the Button) and ends on the Button.',
+          'After the flop, start with the first player left of the button who can act. Skip folded and all-in players. A raise may bring the action back around.',
         ],
         visualType: 'position_wheel',
         sections: [
@@ -346,7 +346,7 @@ export const POKER_STUDY_MODULES: readonly PokerStudyModule[] = [
           'Preflop: Do NOT count draw outs — think Starting Hand Tier + Seat Position + Initiative (raising beats limping).',
           'Flop (47 unseen): Bucket your hand (Strong Made / Medium / Draw / Miss) and read Dry vs. Wet board texture; use Rule of 2/4 only when drawing.',
           'Turn (46 unseen): Ranges polarize (big value OR semi-bluffs). Exact 1-card probabilities (Outs ÷ 46) vs. Pot Odds peak here.',
-          'River (0 unseen): Zero draws exist! Probabilities switch from "will I hit?" to "what % of their betting range do I beat vs. my Pot Odds?"',
+          'River (0 cards to come): Zero draws exist! Probabilities switch from "will I hit?" to "what % of their betting range do I beat vs. my Pot Odds?"',
         ],
         visualType: 'street_roadmap',
         sections: [

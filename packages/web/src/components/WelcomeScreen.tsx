@@ -10,7 +10,7 @@ import {
   RotateCcw,
   Target,
 } from 'lucide-react';
-import { ResumeState } from '../api';
+import { ResumeState, getActiveStorageMode } from '../api';
 import { PlayingCard } from './PlayingCard';
 
 interface WelcomeScreenProps {
@@ -19,6 +19,7 @@ interface WelcomeScreenProps {
   mistakePatterns: MistakePatternSummary[];
   handsPlayed: number;
   lessonsCompleted: number;
+  onLive: () => void;
   onStartFromZero: () => void;
   onResume: () => void;
   onLaunchMistakeDrill: (category: DrillCategory, focusTag?: string) => void;
@@ -34,6 +35,7 @@ export const WelcomeScreen: React.FC<WelcomeScreenProps> = ({
   mistakePatterns,
   handsPlayed,
   lessonsCompleted,
+  onLive,
   onStartFromZero,
   onResume,
   onLaunchMistakeDrill,
@@ -56,14 +58,13 @@ export const WelcomeScreen: React.FC<WelcomeScreenProps> = ({
       <div className="panel welcome-hero stack-md">
         <div className="welcome-hero-grid">
           <div className="stack-sm" style={{ flex: '1 1 320px' }}>
-            <span className="section-eyebrow">No-Limit Texas Hold’em · Private Study Table</span>
+            <span className="section-eyebrow">No-Limit Texas Hold’em</span>
 
             {!isReturning ? (
               <>
-                <h1 className="welcome-title">Learn poker on the felt, one card at a time.</h1>
+                <h1 className="welcome-title">Your first hand</h1>
                 <p className="welcome-sub">
-                  No rules to memorize upfront. Start with two cards on the table and play your
-                  first guided hand in under five minutes.
+                  Start with two cards. Find a pair, then decide whether to call a bet.
                 </p>
                 <div className="welcome-cta-stack">
                   <button
@@ -82,7 +83,7 @@ export const WelcomeScreen: React.FC<WelcomeScreenProps> = ({
               <>
                 <h1 className="welcome-title">Back at the table.</h1>
                 <p className="welcome-sub" data-testid="welcome-resume-location">
-                  Picked up where you left off: <strong>{resumeState.label}</strong>
+                  {getActiveStorageMode()==='offline'?'Saved on this device':'Saved on the local server'}
                 </p>
                 <div className="welcome-cta-stack">
                   <button
@@ -93,7 +94,7 @@ export const WelcomeScreen: React.FC<WelcomeScreenProps> = ({
                     style={{ width: '100%' }}
                   >
                     <PlayCircle size={20} />
-                    {primaryResumeVerb}: {resumeState.label}
+                    {primaryResumeVerb} · {resumeState.label}
                   </button>
 
                   <div className="welcome-secondary-row">
@@ -128,6 +129,12 @@ export const WelcomeScreen: React.FC<WelcomeScreenProps> = ({
           </div>
         </div>
       </div>
+
+      <button className="live-link" data-testid="welcome-live" onClick={onLive}>
+        <span className="live-chip">$1/$2</span>
+        <span><strong>Live table simulator</strong><small>Nine seats · Optional instructor</small></span>
+        <ArrowRight size={18} />
+      </button>
 
       {/* Commute Study & Math Quick Strip (Position, Fold/Call/Raise, Odds & EV Lab) */}
       <div className="welcome-quick-grid">

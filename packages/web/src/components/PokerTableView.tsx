@@ -1,12 +1,11 @@
+import { TableCoach, StreetPause, turnOrder } from './TableCoach';
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   ActionType,
   GUIDED_TABLE_SCENARIOS,
   ProgressiveHints,
   ShowdownComparisonBreakdown,
-  analyzeDraws,
   buildStreetThinkingGuide,
-  calculateCallBreakEvenPct,
   describeCardPlain,
   evaluateGuidedDecisionNote,
   explainShowdownComparison,
@@ -34,6 +33,7 @@ import { Term } from './GlossaryTerm';
 import { PlayingCard } from './PlayingCard';
 
 interface PokerTableViewProps {
+  onLive: () => void;
   initialTableId: string;
   initialMode: 'guided' | 'independent' | 'branched';
   fourColor: boolean;
@@ -43,7 +43,7 @@ interface PokerTableViewProps {
   defaultSeatCount: number;
   onInspectInReplayer: (handId: string) => void;
   onOpenHandReference: () => void;
-  onOpenWouldYouCall?: () => void;
+  onTableChange: (table: ClientTableView) => void;
   onOpenStreetPlaybook?: () => void;
 }
 
@@ -64,62 +64,6 @@ const QUICK_REASONS = [
 function formatCompactStack(n: number): string {
   if (n >= 100000) return `${(n / 1000).toFixed(1)}k`;
   return n.toLocaleString();
-}
-
-function describeSeatPosition(
-  posLabel: string,
-  seatCount: number,
-  street: string,
-): { shortCue: string; detail: string } {
-  const norm = posLabel.toUpperCase();
-  if (seatCount <= 2) {
-    if (norm.includes('BTN') || norm.includes('SB')) {
-      return {
-        shortCue: street === 'preflop' ? 'BTN · 1st pre, Last post' : 'BTN · Acts Last',
-        detail:
-          'In 2-player poker, the Button acts first preflop and LAST on the Flop, Turn, and River — see your opponent act before deciding!',
-      };
-    }
-    return {
-      shortCue: street === 'preflop' ? 'BB · Last pre, 1st post' : 'BB · Acts First',
-      detail:
-        'You close preflop action in the Big Blind, then act FIRST on every postflop street — favor solid pairs & strong draws.',
-    };
-  }
-  if (norm.includes('BTN')) {
-    return {
-      shortCue: 'BTN · Acts Last Postflop',
-      detail: 'Best seat at the table! You act LAST on the Flop, Turn, and River — play wider and control the pot.',
-    };
-  }
-  if (norm.includes('CO')) {
-    return {
-      shortCue: 'CO · Late Position',
-      detail: 'Strong late seat — only the Button acts behind you. Good spot to raise when early seats fold.',
-    };
-  }
-  if (norm.includes('HJ')) {
-    return {
-      shortCue: 'HJ · Middle Position',
-      detail: 'Middle seat — stick to solid pairs, suited aces, and strong broadways.',
-    };
-  }
-  if (norm.includes('UTG')) {
-    return {
-      shortCue: 'UTG · 1st Preflop (Tight)',
-      detail: 'Hardest preflop seat: 5 players act behind you. Play tight (top ~15%) and fold borderline hands like K-J offsuit.',
-    };
-  }
-  if (norm.includes('SB')) {
-    return {
-      shortCue: 'SB · 1st Postflop (Careful)',
-      detail: 'You act FIRST on Flop, Turn, and River. Avoid calling weak hands just because you already posted half a blind.',
-    };
-  }
-  return {
-    shortCue: 'BB · Last Pre, 2nd Post',
-    detail: 'You already posted 1 BB and close preflop action, then act early after the flop.',
-  };
 }
 
 function formatOpponentActionText(
@@ -144,8 +88,9 @@ export const PokerTableView: React.FC<PokerTableViewProps> = ({
   onInspectInReplayer,
   onOpenHandReference,
   onOpenStreetPlaybook,
+  onTableChange,
+  onLive,
 }) => {
-  const [tableId, setTableId] = useState(initialTableId);
   const [mode, setMode] = useState<'guided' | 'independent' | 'branched'>(initialMode);
   const [table, setTable] = useState<ClientTableView | null>(null);
   const [loading, setLoading] = useState(true);
@@ -198,8 +143,7 @@ export const PokerTableView: React.FC<PokerTableViewProps> = ({
   );
 
   const raiseInputRef = useRef<HTMLInputElement | null>(null);
-  const prevStreetRef = useRef<string | null>(null);
-  const prevHandIdRef = useRef<string | null>(null);
+
 
   const syncBetAmount = useCallback((val: number) => {
     setBetAmount(val);
@@ -210,6 +154,7 @@ export const PokerTableView: React.FC<PokerTableViewProps> = ({
   const resetTurnUi = useCallback(
     (view: ClientTableView, prevView?: ClientTableView | null) => {
       setHintTier(0);
+      setCardReadout(null);
       setHints(null);
       setShowWhatIHave(false);
       setShowOptionsHelp(false);
@@ -243,7 +188,7 @@ export const PokerTableView: React.FC<PokerTableViewProps> = ({
         guidedPaceEnabled
       ) {
         if (!prevView.isComplete && view.isComplete && view.resolution?.endedBy === 'showdown') {
-          setPausedStagePrompt('Showdown reached — tap Next to inspect the cards');
+          setPausedStagePrompt('Showdown · Compare the hands');
         } else if (prevView.street !== view.street && !view.isComplete) {
           const stLabel =
             view.street === 'flop'
@@ -276,14 +221,15 @@ export const PokerTableView: React.FC<PokerTableViewProps> = ({
         setLiveAnnouncement(view.hud.whoseTurnLabel);
       }
 
-      prevStreetRef.current = view.street;
-      prevHandIdRef.current = view.handId;
+
     },
     [guidedPaceEnabled, syncBetAmount],
   );
 
+  const loadRequest = useRef(0);
   const loadOrStartTable = useCallback(
     async (targetTableId: string, targetMode: 'guided' | 'independent' | 'branched') => {
+      const request = ++loadRequest.current;
       setLoading(true);
       setError(null);
       setPausedStagePrompt(null);
@@ -299,26 +245,29 @@ export const PokerTableView: React.FC<PokerTableViewProps> = ({
           bigBlind: bb,
           startingStack: bb * 100,
         });
+        if (request !== loadRequest.current) return;
         setTable(view);
+        setSetupSeats(view.config.seatCount);
         setMode(view.mode);
         resetTurnUi(view, null);
       } catch (err) {
-        setError((err as Error).message);
+        if (request === loadRequest.current) setError((err as Error).message);
       } finally {
-        setLoading(false);
+        if (request === loadRequest.current) setLoading(false);
       }
     },
     [defaultBigBlind, defaultSmallBlind, resetTurnUi, setupBlinds, setupSeats],
   );
 
   useEffect(() => {
-    setTableId(initialTableId);
     setMode(initialMode);
     loadOrStartTable(initialTableId, initialMode);
-  }, [initialTableId, initialMode, loadOrStartTable]);
+    // Pace and setup edits change callbacks, not the table we should load.
+  }, [initialTableId, initialMode]);
 
   useEffect(() => {
     if (!table) return;
+    onTableChange(table);
     api
       .updateResume({
         hasStarted: true,
@@ -350,7 +299,7 @@ export const PokerTableView: React.FC<PokerTableViewProps> = ({
               action: type as ActionType,
               holeCards: prevHero.visibleHoleCards,
               board: prevSnapshot.board,
-              potBefore: prevSnapshot.pot,
+              potBefore: prevSnapshot.hud.potOddsWhenFacingBet?.potAfterBet ?? prevSnapshot.pot,
               callAmountBefore: prevSnapshot.hud.costToStayIn,
             })
           : null;
@@ -400,7 +349,6 @@ export const PokerTableView: React.FC<PokerTableViewProps> = ({
         tableId: 'guided-main',
         scenarioId,
       });
-      setTableId('guided-main');
       setMode('guided');
       setTable(fresh);
       resetTurnUi(fresh, null);
@@ -412,6 +360,7 @@ export const PokerTableView: React.FC<PokerTableViewProps> = ({
   };
 
   const handleStartIndependent = async (seats = setupSeats, blindsKey = setupBlinds) => {
+    const request = ++loadRequest.current;
     setLoading(true);
     setError(null);
     setActiveSheet(null);
@@ -425,7 +374,8 @@ export const PokerTableView: React.FC<PokerTableViewProps> = ({
         bigBlind: bb,
         startingStack: bb * 100,
       });
-      setTableId('independent-main');
+      if (request !== loadRequest.current) return;
+      setSetupSeats(fresh.config.seatCount);
       setMode('independent');
       setCoachRevealedInIndependent(false);
       setTable(fresh);
@@ -476,7 +426,7 @@ export const PokerTableView: React.FC<PokerTableViewProps> = ({
       street: table.street,
       heroHoleCards: hero.visibleHoleCards,
       board: [...table.board],
-      potBeforeCall: table.pot,
+      potBeforeCall: table.hud.potOddsWhenFacingBet?.potAfterBet ?? table.pot,
       callCost: table.hud.legalActions.callAmount,
       opponentSummary:
         table.actions
@@ -536,7 +486,9 @@ export const PokerTableView: React.FC<PokerTableViewProps> = ({
       ) {
         return;
       }
-      if (!table || table.isComplete || !table.hud.isHeroTurn || pausedStagePrompt) return;
+      if (e.key === 'Escape' && activeSheet) { setActiveSheet(null); return; }
+      if (activeSheet || e.ctrlKey || e.metaKey || e.altKey || e.repeat || document.querySelector('.drawer-backdrop, [aria-modal="true"]')) return;
+      if (loading || !table || table.isComplete || !table.hud.isHeroTurn || pausedStagePrompt) return;
       const legal = table.hud.legalActions;
       if (!legal) return;
       const k = e.key.toLowerCase();
@@ -562,22 +514,13 @@ export const PokerTableView: React.FC<PokerTableViewProps> = ({
     };
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
-  }, [table, handleAction, pausedStagePrompt]);
+  }, [table, handleAction, pausedStagePrompt, activeSheet, loading]);
 
   const raisePreview = useMemo(() => {
     if (!table || !table.hud.legalActions) return null;
     const legal = table.hud.legalActions;
     if (!legal.canBet && !legal.canRaise) return null;
-    const hero = table.players[table.heroSeat];
-    const synthetic = {
-      pot: table.pot,
-      currentBet: table.currentBet,
-      players: table.players.map((p) => ({
-        streetBet: p.streetBet,
-        stack: p.stack,
-      })),
-    };
-    return getRaisePreview(synthetic as never, hero.seat, betAmount);
+    return getRaisePreview(table, table.heroSeat, betAmount);
   }, [table, betAmount]);
 
   const showdownBreakdown: ShowdownComparisonBreakdown | null = useMemo(() => {
@@ -585,7 +528,7 @@ export const PokerTableView: React.FC<PokerTableViewProps> = ({
     return explainShowdownComparison(table.board, table.resolution.showdownHands);
   }, [table]);
 
-  if (loading && !table) {
+  if (loading) {
     return <div className="panel">Setting up your poker table…</div>;
   }
 
@@ -625,15 +568,17 @@ export const PokerTableView: React.FC<PokerTableViewProps> = ({
 
   // Latest opponent action pill (e.g. "Maya called 10")
   const recentOppActions = table.actions.filter((a) => a.seat !== table.heroSeat);
-  const latestOppAction = recentOppActions[recentOppActions.length - 1] ?? null;
+  const latestOppAction = recentOppActions.filter(a=>a.street===table.street).at(-1) ?? null;
+  const turn = turnOrder(table);
 
   // Dynamic street-by-street thinking, game theory & probability-timing guide
-  const streetGuide = hero.visibleHoleCards
+  const streetGuide = !table.isComplete && hero.visibleHoleCards
     ? buildStreetThinkingGuide({
         street: table.street,
         holeCards: hero.visibleHoleCards,
         board: table.board,
-        pot: table.pot,
+        pot: table.hud.potOddsWhenFacingBet?.potAfterBet ?? table.pot,
+        noFurtherBetting: legal?.callIsAllIn || !opponents.some(p=>!p.allIn&&!p.folded),
         callAmount: legal ? legal.callAmount : table.hud.costToStayIn,
         positionLabel: hero.positionLabel,
         seatCount: table.players.length,
@@ -671,7 +616,6 @@ export const PokerTableView: React.FC<PokerTableViewProps> = ({
             type="button"
             className={`util-pill ${mode === 'independent' && setupSeats === 2 ? 'active' : ''}`}
             onClick={() => {
-              setSetupSeats(2);
               handleStartIndependent(2, setupBlinds);
             }}
             data-testid="mode-independent-btn"
@@ -682,7 +626,6 @@ export const PokerTableView: React.FC<PokerTableViewProps> = ({
             type="button"
             className={`util-pill ${mode === 'independent' && setupSeats === 6 ? 'active' : ''}`}
             onClick={() => {
-              setSetupSeats(6);
               handleStartIndependent(6, setupBlinds);
             }}
             data-testid="mode-sixmax-btn"
@@ -750,7 +693,7 @@ export const PokerTableView: React.FC<PokerTableViewProps> = ({
         </div>
       )}
 
-      {/* Main Split Workspace (Desktop: 2-column; iPhone Portrait: Table + Sticky Thumb Action Dock fit above fold!) */}
+      {/* Main Split Workspace (Desktop: 2-column; iPhone Portrait: Table + Action Dock fit above fold!) */}
       <div className="play-workspace">
         {/* LEFT / PRIMARY COLUMN: Felt Table + Thumb Action Dock */}
         <div className="table-primary-col">
@@ -822,7 +765,7 @@ export const PokerTableView: React.FC<PokerTableViewProps> = ({
                           ))}
                         </div>
                       ) : !isSixMax ? (
-                        <div className="card-row" style={{ gap: 4, justifyContent: 'center' }}>
+                        <div className="card-row hidden-pair" style={{ gap: 4, justifyContent: 'center' }}>
                           <PlayingCard faceDown size="xs" dimmed={opp.folded} />
                           <PlayingCard faceDown size="xs" dimmed={opp.folded} />
                         </div>
@@ -919,19 +862,16 @@ export const PokerTableView: React.FC<PokerTableViewProps> = ({
                         D
                       </span>
                     )}
-                    <strong style={{ fontSize: 13.5 }}>You</strong>
+                    <strong style={{ fontSize: 13.5 }}>
+                      {!table.isComplete && table.hud.isHeroTurn ? <span className="badge badge-gold your-turn">Your turn</span> : 'You'}
+                    </strong>
                     <span
                       className="badge badge-emerald mono"
                       style={{ fontSize: 10.5, padding: '1px 7px' }}
                       data-testid="hero-position-cue"
                     >
-                      {describeSeatPosition(hero.positionLabel, table.players.length, table.street).shortCue}
+                      {turn.cue}
                     </span>
-                    {!table.isComplete && table.hud.isHeroTurn && (
-                      <span className="badge badge-gold" style={{ fontSize: 10.5, padding: '1px 7px' }}>
-                        YOUR TURN
-                      </span>
-                    )}
                   </div>
                   <div className="row-wrap" style={{ gap: 6, flexShrink: 0 }}>
                     <span
@@ -993,62 +933,8 @@ export const PokerTableView: React.FC<PokerTableViewProps> = ({
 
           {/* 4. THUMB-REACH ACTION DOCK (OR Guided Street-Thinking Pause OR Showdown Breakdown) */}
           {pausedStagePrompt ? (
-            <div className="thumb-action-dock guided-pause-dock stack-sm" data-testid="guided-next-pause">
-              <div className="row-between" style={{ gap: 8 }}>
-                <strong style={{ fontSize: 14, color: 'var(--accent-gold)' }}>{pausedStagePrompt}</strong>
-                <button
-                  type="button"
-                  className="btn btn-primary btn-sm"
-                  onClick={() => setPausedStagePrompt(null)}
-                  data-testid="guided-next-btn"
-                  style={{ minHeight: 38, padding: '6px 14px', flexShrink: 0 }}
-                >
-                  Next <ChevronRight size={16} />
-                </button>
-              </div>
-              {lastDecisionNote && (
-                <div className="guided-pause-note" data-testid="guided-last-decision-note">
-                  {lastDecisionNote}
-                </div>
-              )}
-              {!table.isComplete && streetGuide && (
-                <div className="guided-street-brief stack-xs" data-testid="guided-street-brief">
-                  <div style={{ fontSize: 13, color: 'var(--text-primary)' }}>
-                    <strong>What changed:</strong> {streetGuide.whatChanged}
-                  </div>
-                  <div style={{ fontSize: 12.5, color: 'var(--text-secondary)' }}>
-                    <strong>How to think ({streetGuide.gameTheoryConcept}):</strong> {streetGuide.howToThink}
-                  </div>
-                  <div className="row-between" style={{ gap: 8, flexWrap: 'wrap' }}>
-                    <div className="guided-prob-pill">
-                      <strong>{streetGuide.probabilityBadge}</strong>
-                    </div>
-                    <button
-                      type="button"
-                      className="btn btn-ghost btn-sm"
-                      onClick={() => {
-                        setGuidedPaceEnabled(false);
-                        setPausedStagePrompt(null);
-                      }}
-                    >
-                      Speed up
-                    </button>
-                  </div>
-                </div>
-              )}
-              {table.isComplete && (
-                <button
-                  type="button"
-                  className="btn btn-ghost btn-sm"
-                  onClick={() => {
-                    setGuidedPaceEnabled(false);
-                    setPausedStagePrompt(null);
-                  }}
-                >
-                  Skip pauses (Fast Pace)
-                </button>
-              )}
-            </div>
+            <StreetPause prompt={pausedStagePrompt} guide={streetGuide} note={lastDecisionNote}
+              onNext={()=>setPausedStagePrompt(null)} onFast={()=>{setGuidedPaceEnabled(false);setPausedStagePrompt(null)}}/>
           ) : !table.isComplete && table.hud.isHeroTurn && legal ? (
             <div className="thumb-action-dock" data-testid="table-action-panel">
               {/* Compact 1-line Street Mindset Strip in Guided Mode (tappable to open Street Game Theory Coach!) */}
@@ -1085,17 +971,17 @@ export const PokerTableView: React.FC<PokerTableViewProps> = ({
                       : btn.type === 'check'
                         ? '0 chips'
                         : btn.type === 'call'
-                          ? `+${legal.callAmount} chips`
+                          ? legal.callIsAllIn ? "All in" : `Add ${legal.callAmount} chip${legal.callAmount===1?"":"s"}`
                           : btn.type === 'bet'
                             ? `Min ${legal.minBet}`
-                            : `Min ${legal.minRaiseTo}`;
+                            : `To ${legal.minRaiseTo}+`;
                   const voiceOverLabel =
                     btn.type === 'fold'
                       ? 'Fold and give up this pot'
                       : btn.type === 'check'
                         ? 'Check for 0 chips'
                         : btn.type === 'call'
-                          ? `Call ${legal.callAmount} chips`
+                          ? `Call ${legal.callAmount} chip${legal.callAmount===1?"":"s"}${legal.callIsAllIn?", all in":""}`
                           : btn.type === 'bet'
                             ? `Bet starting at ${legal.minBet} chips`
                             : `Raise starting at ${legal.minRaiseTo} chips`;
@@ -1342,6 +1228,11 @@ export const PokerTableView: React.FC<PokerTableViewProps> = ({
               </button>
             </div>
           ) : null}
+          <button className="live-link" data-testid="play-live" onClick={onLive}>
+            <span className="live-chip">$1/$2</span>
+            <span><strong>Live table simulator</strong><small>Follow nine seats with an instructor</small></span>
+            <ChevronRight size={18} />
+          </button>
         </div>
 
         {/* RIGHT SIDEBAR (Desktop only — on mobile these live in crisp 1-thumb bottom sheets!) */}
@@ -1355,89 +1246,7 @@ export const PokerTableView: React.FC<PokerTableViewProps> = ({
                 </button>
               </div>
 
-              <div className="stack-sm" data-testid="table-four-step-coach">
-                {streetGuide && (
-                  <div className="panel-subtle street-gt-card stack-xs" data-testid="desktop-street-gt-card">
-                    <div className="row-between" style={{ gap: 6, flexWrap: 'wrap' }}>
-                      <span className="section-eyebrow">
-                        {table.hud.streetPokerName} · Game Theory
-                      </span>
-                      <span className="chip-pill">{streetGuide.gameTheoryConcept}</span>
-                    </div>
-                    <div style={{ fontSize: 13, color: 'var(--text-primary)', lineHeight: 1.45 }}>
-                      {streetGuide.howToThink}
-                    </div>
-                    <div style={{ fontSize: 12.5, color: 'var(--text-secondary)', lineHeight: 1.45 }}>
-                      <strong style={{ color: 'var(--accent-gold)' }}>{streetGuide.probabilityBadge}:</strong>{' '}
-                      {streetGuide.probabilityGuidance}
-                    </div>
-                    <div style={{ fontSize: 12.5, color: 'var(--accent-emerald)', lineHeight: 1.4 }}>
-                      <strong>Plan:</strong> {streetGuide.actionLens}
-                    </div>
-                  </div>
-                )}
-                {lastDecisionNote && (
-                  <div className="guided-pause-note">{lastDecisionNote}</div>
-                )}
-                {(() => {
-                  const posInfo = describeSeatPosition(hero.positionLabel, table.players.length, table.street);
-                  const liveDraws =
-                    hero.visibleHoleCards && (table.board.length === 3 || table.board.length === 4)
-                      ? analyzeDraws(hero.visibleHoleCards, table.board)
-                      : null;
-                  const unseen = 52 - (2 + table.board.length);
-                  const drawOuts = liveDraws ? liveDraws.combinedDrawOuts.length : 0;
-                  const drawNextPct = liveDraws ? liveDraws.nextCardHitPct : 0;
-                  const bePct =
-                    legal && legal.callAmount > 0
-                      ? calculateCallBreakEvenPct(legal.callAmount, table.pot)
-                      : 0;
-                  return (
-                    <>
-                      <div className="panel-subtle">
-                        <div style={{ fontSize: 11, color: 'var(--text-muted)', textTransform: 'uppercase' }}>
-                          1. Hand &amp; Draws
-                        </div>
-                        <strong style={{ fontSize: 15, color: 'var(--accent-gold)' }}>{table.hud.holdingHeadline}</strong>
-                        <div style={{ fontSize: 13, color: 'var(--text-secondary)', marginTop: 2 }}>
-                          {table.hud.holdingDetail}
-                        </div>
-                        {drawOuts > 0 && (
-                          <div style={{ fontSize: 12.5, color: 'var(--accent-emerald)', marginTop: 4 }}>
-                            Live draw: <strong>{drawOuts} outs</strong> (~{drawNextPct}% next card · Rule of 2: ~{drawOuts * 2}%)
-                          </div>
-                        )}
-                      </div>
-                      <div className="panel-subtle">
-                        <div style={{ fontSize: 11, color: 'var(--text-muted)', textTransform: 'uppercase' }}>
-                          2. Your Seat &amp; Turn Order
-                        </div>
-                        <strong style={{ fontSize: 14 }}>{posInfo.shortCue}</strong>
-                        <div style={{ fontSize: 12.5, color: 'var(--text-secondary)', marginTop: 2 }}>
-                          {posInfo.detail}
-                        </div>
-                      </div>
-                      <div className="panel-subtle">
-                        <div style={{ fontSize: 11, color: 'var(--text-muted)', textTransform: 'uppercase' }}>
-                          3. Price &amp; Pot Odds
-                        </div>
-                        <strong style={{ fontSize: 14 }}>{table.hud.whoseTurnLabel}</strong>
-                        <div style={{ fontSize: 13, color: 'var(--text-secondary)' }}>{table.hud.costSummary}</div>
-                        {legal && legal.callAmount > 0 ? (
-                          <div style={{ fontSize: 12.5, color: 'var(--accent-gold)', marginTop: 3 }}>
-                            Break-even to call: <strong>{bePct}%</strong> ({legal.callAmount} ÷ {table.pot + legal.callAmount} final pot)
-                          </div>
-                        ) : (
-                          <div style={{ fontSize: 12.5, color: 'var(--accent-emerald)', marginTop: 3 }}>
-                            No bet to face — checking is free (0 chips).
-                          </div>
-                        )}
-                      </div>
-                    </>
-                  );
-                })()}
-              </div>
-
+              <TableCoach table={table} guide={streetGuide} note={lastDecisionNote}/>
               {!table.isComplete && table.hud.isHeroTurn && (
                 <div className="stack-sm">
                   <div className="row-wrap" style={{ gap: 6 }}>
@@ -1582,7 +1391,7 @@ export const PokerTableView: React.FC<PokerTableViewProps> = ({
                     legal.canBet ? legal.maxBet : legal.maxRaiseTo,
                     Math.max(
                       legal.canBet ? legal.minBet : legal.minRaiseTo,
-                      Math.round(table.currentBet + table.pot * 0.5),
+                      Math.round(table.currentBet + (table.pot + legal.callAmount) * 0.5),
                     ),
                   ),
                 },
@@ -1593,7 +1402,7 @@ export const PokerTableView: React.FC<PokerTableViewProps> = ({
                     legal.canBet ? legal.maxBet : legal.maxRaiseTo,
                     Math.max(
                       legal.canBet ? legal.minBet : legal.minRaiseTo,
-                      Math.round(table.currentBet + table.pot),
+                      table.currentBet + table.pot + legal.callAmount,
                     ),
                   ),
                 },
@@ -1611,6 +1420,12 @@ export const PokerTableView: React.FC<PokerTableViewProps> = ({
               ))}
             </div>
 
+            {legal.canRaise && legal.callAmount > 0 && (
+              <div className="raise-price">
+                For a pot-sized raise, call {legal.callAmount} first. The pot becomes {table.pot + legal.callAmount}.
+                Raise by that amount, up to your stack.
+              </div>
+            )}
             {/* Precise numeric input + slider */}
             <div className="row-between" style={{ gap: 10 }}>
               <label htmlFor="raise-numeric-input" style={{ fontSize: 13.5, color: 'var(--text-secondary)' }}>
@@ -1663,7 +1478,7 @@ export const PokerTableView: React.FC<PokerTableViewProps> = ({
                 <strong className="mono" style={{ fontSize: 14 }}>{raisePreview.remainingStackAfter}</strong>
               </div>
               <div className="panel-subtle" style={{ padding: '8px 10px' }}>
-                <div style={{ fontSize: 11.5, color: 'var(--text-muted)' }}>Opponent to call</div>
+                <div style={{ fontSize: 11.5, color: 'var(--text-muted)' }}>Next player owes</div>
                 <strong className="mono" style={{ fontSize: 14 }}>{raisePreview.nextPlayerMustCall}</strong>
               </div>
             </div>
@@ -1706,84 +1521,6 @@ export const PokerTableView: React.FC<PokerTableViewProps> = ({
               </button>
             </div>
 
-            {streetGuide && (
-              <div className="panel-subtle street-gt-card stack-xs" data-testid="mobile-street-gt-card">
-                <div className="row-between" style={{ gap: 6, flexWrap: 'wrap' }}>
-                  <span className="section-eyebrow">
-                    {table.hud.streetPokerName} · How to Think
-                  </span>
-                  <span className="chip-pill">{streetGuide.gameTheoryConcept}</span>
-                </div>
-                <div style={{ fontSize: 13.5, color: 'var(--text-primary)', lineHeight: 1.45 }}>
-                  {streetGuide.howToThink}
-                </div>
-                <div style={{ fontSize: 13, color: 'var(--text-secondary)', lineHeight: 1.45 }}>
-                  <strong style={{ color: 'var(--accent-gold)' }}>{streetGuide.probabilityBadge}:</strong>{' '}
-                  {streetGuide.probabilityGuidance}
-                </div>
-                <div style={{ fontSize: 13, color: 'var(--accent-emerald)', lineHeight: 1.45 }}>
-                  <strong>Action Lens:</strong> {streetGuide.actionLens}
-                </div>
-              </div>
-            )}
-
-            {lastDecisionNote && (
-              <div className="guided-pause-note">{lastDecisionNote}</div>
-            )}
-
-            {(() => {
-              const posInfo = describeSeatPosition(hero.positionLabel, table.players.length, table.street);
-              const liveDraws =
-                hero.visibleHoleCards && (table.board.length === 3 || table.board.length === 4)
-                  ? analyzeDraws(hero.visibleHoleCards, table.board)
-                  : null;
-              const unseen = 52 - (2 + table.board.length);
-              const drawOuts = liveDraws ? liveDraws.combinedDrawOuts.length : 0;
-              const drawNextPct = liveDraws ? liveDraws.nextCardHitPct : 0;
-              const bePct =
-                legal && legal.callAmount > 0
-                  ? calculateCallBreakEvenPct(legal.callAmount, table.pot)
-                  : 0;
-              return (
-                <div className="stack-sm" data-testid="mobile-four-step-coach">
-                  <div className="panel-subtle stack-xs">
-                    <div style={{ fontSize: 11, color: 'var(--text-muted)', textTransform: 'uppercase' }}>
-                      1. Hand &amp; Draws
-                    </div>
-                    <strong style={{ fontSize: 16, color: 'var(--accent-gold)' }}>{table.hud.holdingHeadline}</strong>
-                    <div style={{ fontSize: 13.5, color: 'var(--text-secondary)' }}>{table.hud.holdingDetail}</div>
-                    {drawOuts > 0 && (
-                      <div style={{ fontSize: 13, color: 'var(--accent-emerald)' }}>
-                        Draw: <strong>{drawOuts} outs</strong> (~{drawNextPct}% next card · Rule of 2: ~{drawOuts * 2}%)
-                      </div>
-                    )}
-                  </div>
-                  <div className="panel-subtle stack-xs">
-                    <div style={{ fontSize: 11, color: 'var(--text-muted)', textTransform: 'uppercase' }}>
-                      2. Your Seat ({posInfo.shortCue})
-                    </div>
-                    <div style={{ fontSize: 13, color: 'var(--text-secondary)' }}>{posInfo.detail}</div>
-                  </div>
-                  <div className="panel-subtle stack-xs">
-                    <div style={{ fontSize: 11, color: 'var(--text-muted)', textTransform: 'uppercase' }}>
-                      3. Price &amp; Action Guide
-                    </div>
-                    <div style={{ fontSize: 13 }}>{table.hud.costSummary}</div>
-                    {legal && legal.callAmount > 0 ? (
-                      <div style={{ fontSize: 13, color: 'var(--accent-gold)' }}>
-                        Need <strong>{bePct}%</strong> win/hit rate to break even ({legal.callAmount} ÷{' '}
-                        {table.pot + legal.callAmount}). Call if your hand + draws beat {bePct}%, Raise for value or semi-bluff, Fold weak misses.
-                      </div>
-                    ) : (
-                      <div style={{ fontSize: 13, color: 'var(--accent-emerald)' }}>
-                        Free to check! Bet for value with strong pairs+, or check to control the pot / see a free card.
-                      </div>
-                    )}
-                  </div>
-                </div>
-              );
-            })()}
-
             {hints && hintTier >= 1 && (
               <div className="callout callout-gold stack-sm" style={{ fontSize: 13.5 }} data-testid="progressive-hint-box">
                 <div>
@@ -1822,6 +1559,7 @@ export const PokerTableView: React.FC<PokerTableViewProps> = ({
                     : 'Full explanation shown'}
               </button>
             )}
+            <TableCoach mobile table={table} guide={streetGuide} note={lastDecisionNote}/>
             {onOpenStreetPlaybook && (
               <button
                 type="button"

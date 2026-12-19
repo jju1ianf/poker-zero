@@ -1759,10 +1759,8 @@ body {
   }
 
   .thumb-action-dock {
-    position: sticky;
-    bottom: calc(60px + env(safe-area-inset-bottom, 0px));
-    z-index: 30;
     padding: 8px;
+    gap: 6px;
   }
 
   /* Convert Hand Reference Drawer to One-Thumb Bottom Sheet on Mobile! */
@@ -2384,7 +2382,13 @@ body {
 
   .learn-sub-strip {
     display: grid;
-    grid-template-columns: repeat(2, minmax(0, 1fr));
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+    gap: 3px;
+  }
+  .learn-sub-strip .btn {
+    font-size: 12px;
+    min-height: 44px;
+    padding: 4px 2px;
   }
 
   .hand-ref-label {

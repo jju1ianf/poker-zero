@@ -28,6 +28,7 @@ import {
   SavedHandListItem,
   api,
   preOutcomeStore,
+  getActiveStorageMode,
 } from '../api';
 import { PlayingCard } from './PlayingCard';
 
@@ -154,7 +155,7 @@ export const ReviewView: React.FC<ReviewViewProps> = ({
   const handleSaveNotes = async () => {
     if (!selectedHandId) return;
     await api.saveHandNotes(selectedHandId, { notes: handNoteDraft });
-    setNoteSavedMsg('Saved to SQLite!');
+    setNoteSavedMsg('Note saved.');
     setTimeout(() => setNoteSavedMsg(null), 2000);
     loadHands().catch(() => {});
   };
@@ -168,13 +169,14 @@ export const ReviewView: React.FC<ReviewViewProps> = ({
     a.download = `poker-zero-backup-${new Date().toISOString().slice(0, 10)}.json`;
     a.click();
     URL.revokeObjectURL(url);
-    setBackupStatus('Exported versioned JSON backup (schema v1).');
+    setBackupStatus('Prepared your version 2 backup.');
   };
 
   const handleImportSubmit = async () => {
     try {
       setBackupStatus(null);
       const parsed = JSON.parse(importText);
+      if (!window.confirm('Replace progress in this store with the backup? Export your current data first if you want to keep it.')) return;
       const res = await api.importBackup(parsed);
       setBackupStatus(
         `Restored backup: ${res.importedHands} hands, ${res.importedLessons} lessons, ${res.importedAttempts} skill attempts.`,
@@ -199,7 +201,7 @@ export const ReviewView: React.FC<ReviewViewProps> = ({
             onClick={() => setSubTab('hands')}
             data-testid="review-tab-hands"
           >
-            <History size={15} /> Hand Replayer ({hands.length})
+            <History size={15} /> Hands ({hands.length})
           </button>
           <button
             type="button"
@@ -210,7 +212,7 @@ export const ReviewView: React.FC<ReviewViewProps> = ({
             }}
             data-testid="review-tab-decisions"
           >
-            <Compass size={15} /> Decision Practice ({dpSummary?.attempts.length ?? 0})
+            <Compass size={15} /> Decisions ({dpSummary?.attempts.length ?? 0})
           </button>
           <button
             type="button"
@@ -221,7 +223,7 @@ export const ReviewView: React.FC<ReviewViewProps> = ({
             }}
             data-testid="review-tab-skills"
           >
-            <BarChart3 size={15} /> Skill Progress & Patterns
+            <BarChart3 size={15} /> Skills
           </button>
           <button
             type="button"
@@ -229,7 +231,7 @@ export const ReviewView: React.FC<ReviewViewProps> = ({
             onClick={() => setSubTab('backup')}
             data-testid="review-tab-backup"
           >
-            <Database size={15} /> Backup & Local Data
+            <Database size={15} /> Backup
           </button>
         </div>
 
@@ -286,7 +288,7 @@ export const ReviewView: React.FC<ReviewViewProps> = ({
                 >
                   <div className="row-between">
                     <span className="badge mono" style={{ fontSize: 11 }}>
-                      {h.mode} · {h.seatCount}p · {h.blinds}
+                      {h.handId.startsWith('live-') ? 'Live' : h.mode} · {h.seatCount}p · {h.blinds}
                     </span>
                     {h.hasMarkedDecisions && (
                       <span className="badge badge-gold">
@@ -1089,16 +1091,18 @@ export const ReviewView: React.FC<ReviewViewProps> = ({
       {subTab === 'backup' && (
         <div className="panel stack-lg" style={{ maxWidth: 820 }}>
           <div>
-            <h3 style={{ fontSize: 22 }}>Local-First Storage & Versioned Backup</h3>
+            <h3 style={{ fontSize: 22 }}>Your saved progress</h3>
             <p style={{ margin: '6px 0 0', fontSize: 14, color: 'var(--text-secondary)' }}>
-              All lessons, saved hands, notes, settings, and paused table state live locally in
-              SQLite on your computer. No cloud account or internet connection is used.
+              {getActiveStorageMode() === 'offline'
+                ? 'This browser saves lessons, hands, notes, settings and decision practice on this device. Clearing site data removes them.'
+                : 'The local server saves lessons, hands, notes, settings and decision practice in SQLite.'}
+              {' '}Phone and computer saves are separate. Use a backup to move progress. Personal estimates recorded before a reveal stay in this browser.
             </p>
           </div>
 
-          <div className="callout callout-blue mono" style={{ fontSize: 13 }}>
-            SQLite database file: <strong>{dbPath}</strong>
-          </div>
+          {getActiveStorageMode() === 'server' && (
+            <div className="callout callout-blue mono" style={{ fontSize: 13, overflowWrap: 'anywhere' }}>{dbPath}</div>
+          )}
 
           <div className="row-wrap">
             <button
@@ -1107,15 +1111,14 @@ export const ReviewView: React.FC<ReviewViewProps> = ({
               onClick={handleDownloadExport}
               data-testid="export-backup-btn"
             >
-              <Download size={16} /> Export Versioned JSON Backup (v1)
+              <Download size={16} /> Export backup (v2)
             </button>
           </div>
 
           <div className="panel-subtle stack-sm">
             <strong>Restore / Import from Backup JSON</strong>
             <div style={{ fontSize: 13, color: 'var(--text-secondary)' }}>
-              Paste a Poker Zero v1 export JSON below or load a `.json` file. Every import is
-              validated before updating SQLite.
+              Paste a version 1 or 2 backup or select a JSON file. Restoring replaces the current saved progress.
             </div>
             <input
               type="file"
@@ -1130,7 +1133,7 @@ export const ReviewView: React.FC<ReviewViewProps> = ({
               rows={5}
               value={importText}
               onChange={(e) => setImportText(e.target.value)}
-              placeholder='Paste exported {"app":"poker-zero","schemaVersion":1,...} JSON here'
+              placeholder="Paste your Poker Zero backup here"
             />
             <div>
               <button

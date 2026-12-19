@@ -8,6 +8,7 @@ import '@fontsource/inter/700.css';
 import '@fontsource/jetbrains-mono/500.css';
 import '@fontsource/jetbrains-mono/700.css';
 import './styles.css';
+import './practice.css';
 import { App } from './App';
 
 if (import.meta.env.PROD && 'serviceWorker' in navigator) {

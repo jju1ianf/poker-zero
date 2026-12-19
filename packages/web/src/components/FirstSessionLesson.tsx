@@ -63,9 +63,9 @@ const MINI_GUIDED_HANDS: MiniGuidedHandSpec[] = [
   },
   {
     id: 'first-guided-quiet-2',
-    title: 'Fresh Hand (Quieter — Your Turn to Apply It)',
+    title: 'Try another river',
     heroHole: ['Th', 'Jd'],
-    oppHole: ['Ac', '8s'],
+    oppHole: ['Ac', 'Ts'],
     board: ['Tc', '7d', '4s', '2h', '5c'],
     potBeforeCall: 12,
     callCost: 4,
@@ -74,7 +74,7 @@ const MINI_GUIDED_HANDS: MiniGuidedHandSpec[] = [
   },
   {
     id: 'first-guided-quiet-3',
-    title: 'Fresh Hand #3 (Quieter Practice)',
+    title: 'One more river',
     heroHole: ['Ks', '9h'],
     oppHole: ['Qd', 'Jc'],
     board: ['Kd', '6c', '3s', '2d', '7h'],
@@ -107,68 +107,24 @@ export const FirstSessionLesson: React.FC<FirstSessionLessonProps> = ({
   const [secondCardId, setSecondCardId] = useState<string>((cp.secondCardId as string) ?? '8c');
 
   // Step 2 (Short Guided Hand on the Felt + Quieter Fresh Variation)
-  const [miniHandIdx, setMiniHandIdx] = useState<number>(0);
-  const [miniStage, setMiniStage] = useState<'decision' | 'showdown'>('decision');
-  const [miniActionTaken, setMiniActionTaken] = useState<'call' | 'fold' | null>(null);
-  const [miniShowWhy, setMiniShowWhy] = useState<boolean>(false);
+  const [miniHandIdx, setMiniHandIdx] = useState<number>(Math.max(0, Math.floor(Number(cp.miniHandIdx) || 0)));
+  const [miniStage, setMiniStage] = useState<'decision' | 'showdown'>(cp.miniActionTaken ? 'showdown' : 'decision');
+  const [miniActionTaken, setMiniActionTaken] = useState<'call' | 'fold' | null>((cp.miniActionTaken as 'call' | 'fold' | null) ?? null);
+  const [miniShowWhy, setMiniShowWhy] = useState<boolean>(Boolean(cp.miniShowWhy));
 
   // Step 3 (Suits & Face Cards)
   const [pointerFocus, setPointerFocus] = useState<'both' | 'rank' | 'suit'>('both');
 
   // Step 4 (Pair vs High Card)
-  const [step4ExampleNum, setStep4ExampleNum] = useState<number>(0);
-  const [step4Choice, setStep4Choice] = useState<'left' | 'right' | null>(null);
-  const [step4ShowExplanation, setStep4ShowExplanation] = useState<boolean>(false);
+  const [step4ExampleNum, setStep4ExampleNum] = useState<number>(Math.max(0, Math.floor(Number(cp.step4ExampleNum) || 0)));
+  const [step4Choice, setStep4Choice] = useState<'left' | 'right' | null>((cp.step4Choice as 'left' | 'right' | null) ?? null);
+  const [step4ShowExplanation, setStep4ShowExplanation] = useState<boolean>(Boolean(cp.step4ShowExplanation));
 
   // Step 5 (Best 5 Selection from 7 cards)
   const [step5SelectedIds, setStep5SelectedIds] = useState<string[]>(
     Array.isArray(cp.step5SelectedIds) ? (cp.step5SelectedIds as string[]) : [],
   );
   const [step5Checked, setStep5Checked] = useState<boolean>(Boolean(cp.step5Checked));
-
-  const persistCheckpoint = (
-    nextStep: number,
-    overrides: Record<string, unknown> = {},
-    markComplete = false,
-  ) => {
-    const payload = {
-      pairPhase,
-      confusedSuitForPair,
-      secondCardId,
-      step5SelectedIds,
-      step5Checked,
-      ...overrides,
-    };
-    const status = markComplete ? 'completed' : 'in_progress';
-    api
-      .saveLessonProgress('first_session', {
-        status,
-        stepIndex: nextStep,
-        checkpoint: payload,
-        completedIndependently: true,
-      })
-      .then(onProgressSaved)
-      .catch(() => {});
-    api
-      .updateResume({
-        hasStarted: true,
-        section: 'learn',
-        routeKey: 'first_session',
-        label:
-          nextStep === 0
-            ? 'First Lesson · Make a Pair'
-            : nextStep === 1
-              ? 'First Lesson · Guided Hand'
-              : `First Lesson · Step ${nextStep + 1} of 5`,
-        stateJson: { stepIndex: nextStep },
-      })
-      .catch(() => {});
-  };
-
-  useEffect(() => {
-    persistCheckpoint(step, {}, step >= 1 && miniStage === 'showdown');
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [step]);
 
   const handleDescribe = (plain: string) => setLastDescribedCard(plain);
 
@@ -177,7 +133,7 @@ export const FirstSessionLesson: React.FC<FirstSessionLessonProps> = ({
     setCommonChoice(choice);
     if (choice === 'rank') {
       setPairPhase('named_pair');
-      persistCheckpoint(0, { pairPhase: 'named_pair' });
+
     }
   };
 
@@ -185,7 +141,7 @@ export const FirstSessionLesson: React.FC<FirstSessionLessonProps> = ({
     setSecondCardId('5h');
     setPairPhase('swap_trap');
     setLastDescribedCard('five of hearts');
-    persistCheckpoint(0, { secondCardId: '5h', pairPhase: 'swap_trap' });
+
   };
 
   const handleStillPairAnswer = (ans: 'yes' | 'no') => {
@@ -198,9 +154,9 @@ export const FirstSessionLesson: React.FC<FirstSessionLessonProps> = ({
       category: 'first_session_pair',
       isCorrect: !isMistake,
       usedHint: false,
-      mistakeTag: 'pair_suit_confusion',
-    });
-    persistCheckpoint(0, { confusedSuitForPair: isMistake, pairPhase: 'fix_card' });
+      mistakeTag: isMistake ? 'pair_suit_confusion' : null,
+    }).catch(() => {});
+
   };
 
   const handlePickReplacement = (cardId: string) => {
@@ -209,7 +165,7 @@ export const FirstSessionLesson: React.FC<FirstSessionLessonProps> = ({
     setLastDescribedCard(describeCardPlain(card));
     if (card.rank === 8) {
       setPairPhase('solved');
-      persistCheckpoint(0, { secondCardId: cardId, pairPhase: 'solved' });
+
     }
   };
 
@@ -245,7 +201,7 @@ export const FirstSessionLesson: React.FC<FirstSessionLessonProps> = ({
     setMiniActionTaken(act);
     setMiniStage('showdown');
     setMiniShowWhy(!currentMini.quietMode);
-    persistCheckpoint(1, { miniCompleted: true }, true);
+
   };
 
   const handleNextFreshMiniHand = () => {
@@ -283,6 +239,28 @@ export const FirstSessionLesson: React.FC<FirstSessionLessonProps> = ({
     return checkBestFiveSelection(demoHeroCards, demoBoardCards, chosen);
   }, [step5SelectedIds, demoHeroAll, demoHeroCards, demoBoardCards]);
 
+  const completed = React.useRef(initialProgress?.status === 'completed');
+  useEffect(() => {
+    if (step5Checked && demoHeroCheck?.isBest) completed.current = true;
+    const checkpoint = {
+      pairPhase, confusedSuitForPair, secondCardId, miniHandIdx, miniShowWhy, miniActionTaken,
+      step4ExampleNum, step4Choice, step4ShowExplanation, step5SelectedIds, step5Checked,
+    };
+    api.saveLessonProgress('first_session', {
+      status: completed.current ? 'completed' : 'in_progress',
+      stepIndex: step, checkpoint, completedIndependently: completed.current,
+    }).then(onProgressSaved).catch(() => {});
+  }, [step, pairPhase, confusedSuitForPair, secondCardId, miniHandIdx, miniShowWhy, miniActionTaken,
+      step4ExampleNum, step4Choice, step4ShowExplanation, step5SelectedIds, step5Checked, demoHeroCheck]);
+
+  useEffect(() => {
+    api.updateResume({hasStarted: true, section: 'learn', routeKey: 'first_session',
+      label: `First hand · Step ${step+1} of 5`, stateJson: {stepIndex: step}}).catch(() => {});
+    window.scrollTo(0, 0);
+  }, [step]);
+
+  const result = compareHands(miniHeroBest, miniOppBest);
+  const pot = currentMini.potBeforeCall + currentMini.callCost;
   const stepTitles = [
     '1. Your First Pair',
     '2. Short Guided Hand',
@@ -298,32 +276,15 @@ export const FirstSessionLesson: React.FC<FirstSessionLessonProps> = ({
 
   return (
     <div className="stack-md" style={{ maxWidth: 960, margin: '0 auto' }}>
-      {/* Compact Mobile Step Bar */}
-      <div className="panel-subtle stack-sm" style={{ padding: '10px 12px' }}>
-        <div className="row-between" style={{ gap: 8 }}>
-          <div style={{ minWidth: 0 }}>
-            <span className="badge badge-gold" style={{ fontSize: 11 }}>
-              First 5 Minutes · {step + 1}/5
-            </span>
-            <h2 style={{ fontSize: 18, marginTop: 2 }}>{stepTitles[step]}</h2>
-          </div>
-          <div className="row-wrap" style={{ gap: 4 }}>
-            {stepTitles.map((t, i) => (
-              <button
-                key={t}
-                type="button"
-                className={`btn btn-sm ${i === step ? 'btn-primary' : ''}`}
-                style={{ minWidth: 36, minHeight: 36, padding: '4px 8px' }}
-                onClick={() => setStep(i)}
-                aria-label={`Jump to ${t}`}
-              >
-                {i + 1}
-              </button>
-            ))}
-          </div>
-        </div>
-        <div className="progress-bar-track">
-          <div className="progress-bar-fill" style={{ width: `${((step + 1) / 5) * 100}%` }} />
+      <div className="lesson-progress">
+        <h2>{stepTitles[step].slice(3)}</h2>
+        <div>
+          {stepTitles.map((t, i) => (
+            <button key={t} type="button" onClick={() => setStep(i)}
+              aria-label={`Jump to ${t}`} aria-current={i === step ? 'step' : undefined}>
+              {i+1}
+            </button>
+          ))}
         </div>
       </div>
 
@@ -333,7 +294,7 @@ export const FirstSessionLesson: React.FC<FirstSessionLessonProps> = ({
           <div className="felt-table-outer">
             <div className="felt-table-inner" style={{ minHeight: 230, justifyContent: 'center', gap: 12 }}>
               <div style={{ textAlign: 'center', fontSize: 12.5, color: 'rgba(255,255,255,0.8)', position: 'relative', zIndex: 2 }}>
-                Tap either card to hear & read its name
+                Your two private cards
               </div>
 
               <div className="card-row" style={{ justifyContent: 'center', gap: 16, position: 'relative', zIndex: 2 }}>
@@ -514,14 +475,14 @@ export const FirstSessionLesson: React.FC<FirstSessionLessonProps> = ({
                   <span className="badge badge-gold mono">Bet {currentMini.callCost}</span>
                 </div>
                 <div className="card-row" style={{ gap: 5 }}>
-                  {miniStage === 'showdown' ? (
+                  {miniActionTaken === 'call' ? (
                     miniOppCards.map((c) => (
                       <PlayingCard
                         key={c.id}
                         card={c}
                         size="xs"
                         fourColor={fourColor}
-                        dimmed={miniActionTaken === 'call'}
+                        dimmed={result > 0}
                       />
                     ))
                   ) : (
@@ -548,7 +509,7 @@ export const FirstSessionLesson: React.FC<FirstSessionLessonProps> = ({
                   </span>
                 </div>
                 <div style={{ fontSize: 11.5, color: 'rgba(255,255,255,0.78)' }}>
-                  Shared cards (both players can use these)
+                  River · Five shared cards
                 </div>
                 <div className="board-five-row">
                   {miniBoardCards.map((c) => (
@@ -633,9 +594,12 @@ export const FirstSessionLesson: React.FC<FirstSessionLessonProps> = ({
               <div className="callout callout-emerald stack-sm">
                 <strong style={{ fontSize: 16 }}>
                   {miniActionTaken === 'call'
-                    ? `You win ${currentMini.potBeforeCall + currentMini.callCost} chips! ${miniShowdownBreakdown.headline}`
-                    : `You folded and saved ${currentMini.callCost} chips — though your ${miniHeroBest.shortDescription} would have beaten ${miniOppBest.shortDescription}!`}
+                    ? `${result > 0 ? `You win the ${pot}-chip pot.` : result === 0 ? 'Split pot.' : `You lose the ${currentMini.callCost} chips you called.`} ${miniShowdownBreakdown.headline}`
+                    : 'You fold. Your opponent takes the pot without showing.'}
                 </strong>
+                <div data-testid="river-price">
+                  Calling costs {currentMini.callCost} for a final pot of {pot}. You need {Number((100*currentMini.callCost/pot).toFixed(1))}% of the pot on average to break even. Even a good call can lose.
+                </div>
                 <button
                   type="button"
                   className="btn btn-sm"
@@ -663,43 +627,31 @@ export const FirstSessionLesson: React.FC<FirstSessionLessonProps> = ({
                   </div>
                   <div className="panel-subtle">
                     <strong>4. Why did the pot go to that player?</strong>{' '}
-                    {miniShowdownBreakdown.steps[miniShowdownBreakdown.steps.length - 1]?.detail}
+                    {miniActionTaken === 'fold' ? 'Only one player stayed in, so there is no showdown.' :
+                      miniShowdownBreakdown.steps[miniShowdownBreakdown.steps.length - 1]?.detail}
                   </div>
                 </div>
               )}
 
-              {/* Smooth 4-Street Flow Bridge before jumping to the Full Guided Table */}
-              <div className="four-street-bridge stack-xs" data-testid="first-session-street-bridge">
-                <span className="section-eyebrow">How a Real Hand Flows (4 Streets)</span>
-                <div className="four-street-bridge-grid">
-                  <div>
-                    <strong>1. Preflop</strong>
-                    <span>2 private cards · Judge hand tier + seat position (skip draw math).</span>
-                  </div>
-                  <div>
-                    <strong>2. Flop (3 cards)</strong>
-                    <span>Classify Made vs Draw + board texture (Rule of 2/4 if drawing).</span>
-                  </div>
-                  <div>
-                    <strong>3. Turn (4th)</strong>
-                    <span>Big bets polarize · Exact 1-card odds (Outs ÷ 46) vs Pot Odds.</span>
-                  </div>
-                  <div>
-                    <strong>4. River (5th)</strong>
-                    <span>0 draws left · Value bet strong hands or bluff-catch vs Pot Odds.</span>
-                  </div>
-                </div>
-              </div>
-
+              <details className="four-street-bridge" data-testid="first-session-street-bridge">
+                <summary>How did we get to the river?</summary>
+                <p><b>Preflop</b> · Look at your two cards. Who acts after you?</p>
+                <p><b>Flop</b> · Three shared cards. What did you make?</p>
+                <p><b>Turn</b> · One more card. What could still help?</p>
+                <p><b>River</b> · Last card. Which hands can you beat at this price?</p>
+              </details>
               <div className="stack-sm">
+                <button type="button" className="btn btn-primary touch-target-lg" onClick={() => setStep(2)}>
+                  Next · Suits and picture cards <ArrowRight size={18} />
+                </button>
                 <button
                   type="button"
-                  className="btn btn-primary btn-lg touch-target-lg"
+                  className="btn touch-target"
                   onClick={handleNextFreshMiniHand}
                   data-testid="first-hand-quieter-fresh"
                   style={{ width: '100%' }}
                 >
-                  <RefreshCw size={18} /> Play a quieter fresh hand
+                  <RefreshCw size={18} /> Try another river
                 </button>
                 <div className="welcome-secondary-row">
                   <button
@@ -938,7 +890,7 @@ export const FirstSessionLesson: React.FC<FirstSessionLessonProps> = ({
             >
               <strong>
                 {demoHeroCheck.isBest
-                  ? `You win with ${demoHeroCheck.selectedEval.shortDescription}!`
+                  ? `Your best five make ${demoHeroCheck.selectedEval.shortDescription}!`
                   : `You made ${demoHeroCheck.selectedEval.shortDescription}, but you can make ${demoHeroCheck.bestEval.shortDescription}.`}
               </strong>
             </div>

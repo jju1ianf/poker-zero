@@ -22,6 +22,7 @@ import { Term } from './GlossaryTerm';
 import { PlayingCard } from './PlayingCard';
 
 interface HandWorkshopProps {
+  initialSelection?: Record<string, unknown>;
   lessonProgress: LessonProgressRow[];
   fourColor: boolean;
   speakCards: boolean;
@@ -32,14 +33,17 @@ interface HandWorkshopProps {
 type WorkshopTab = WorkshopGroupId | 'tiebreakers' | 'best_five';
 
 export const HandWorkshop: React.FC<HandWorkshopProps> = ({
+  initialSelection,
   lessonProgress,
   fourColor,
   speakCards,
   onProgressSaved,
   onStartGuidedRound,
 }) => {
-  const [activeTab, setActiveTab] = useState<WorkshopTab>('basics');
-  const [selectedItemId, setSelectedItemId] = useState<string>('high_card');
+  const [activeTab, setActiveTab] = useState<WorkshopTab>((initialSelection?.tab as WorkshopTab) ?? 'basics');
+  const [selectedItemId, setSelectedItemId] = useState<string>(() =>
+    HAND_WORKSHOP_ITEMS.find(it => it.id === initialSelection?.item && it.group === activeTab)?.id ??
+    HAND_WORKSHOP_ITEMS.find(it => it.group === activeTab)?.id ?? 'high_card');
 
   const completedSet = useMemo(
     () => new Set(lessonProgress.filter((l) => l.status === 'completed').map((l) => l.lessonId)),
@@ -60,16 +64,15 @@ export const HandWorkshop: React.FC<HandWorkshopProps> = ({
       const first = HAND_WORKSHOP_ITEMS.find((it) => it.group === tab);
       if (first) setSelectedItemId(first.id);
     }
-    api
-      .updateResume({
-        hasStarted: true,
-        section: 'learn',
-        routeKey: 'hand_workshop',
-        label: `Hand Workshop · ${tab.replace('_', ' ')}`,
-        stateJson: { tab },
-      })
-      .catch(() => {});
   };
+
+  React.useEffect(() => {
+    api.updateResume({
+      hasStarted:true, section:'learn', routeKey:'hand_workshop',
+      label: `Hands · ${groupItems.length ? activeItem.name : activeTab.replace('_',' ')}`,
+      stateJson:{tab:activeTab,item:selectedItemId},
+    }).catch(()=>{});
+  }, [activeTab,selectedItemId]);
 
   return (
     <div className="stack-md" style={{ maxWidth: 1120, margin: '0 auto' }}>

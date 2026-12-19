@@ -7,13 +7,26 @@ import {
   checkBestFiveSelection,
   generateDrillQuestion,
 } from '@poker-zero/poker-engine';
-import { ArrowRight, CheckCircle2, Clock, Compass, Dumbbell, Lightbulb, RefreshCw, Target } from 'lucide-react';
+import { ArrowRight, CheckCircle2, Lightbulb, RefreshCw, Target } from 'lucide-react';
 import { api } from '../api';
 import { DecisionPracticeView } from './DecisionPracticeView';
 import { PlayingCard } from './PlayingCard';
-import { WouldYouCallView } from './WouldYouCallView';
+import { WouldYouCallView, WouldYouCallTab } from './WouldYouCallView';
+
+export interface DrillCheckpoint {
+  sessionSeed: string;
+  questionIndex: number;
+  fixedSet: boolean;
+  usedHint: boolean;
+  pickedOptionId: string | null;
+  selectedBestFiveIds: string[];
+  bestFiveChecked: ReturnType<typeof checkBestFiveSelection> | null;
+  sessionStats: { answered: number; independentCorrect: number; hintedCorrect: number; missed: number };
+}
 
 interface DrillsViewProps {
+  checkpoint?: DrillCheckpoint;
+  initialCallTab?: WouldYouCallTab;
   initialMode?: 'drills' | 'decision_practice' | 'would_you_call';
   initialDecisionExercise?: DecisionExerciseType;
   initialDecisionSessionId?: string;
@@ -29,6 +42,8 @@ interface DrillsViewProps {
 const SESSION_LENGTH = 8;
 
 export const DrillsView: React.FC<DrillsViewProps> = ({
+  checkpoint,
+  initialCallTab,
   initialMode = 'drills',
   initialDecisionExercise,
   initialDecisionSessionId,
@@ -40,48 +55,73 @@ export const DrillsView: React.FC<DrillsViewProps> = ({
   onGoToReviewDecisions,
   onGoToTable,
 }) => {
-  const [practiceTab, setPracticeTab] = useState<'drills' | 'would_you_call' | 'decision_practice'>(initialMode);
-  const [selectedCategory, setSelectedCategory] = useState<DrillCategory | null>(
-    initialCategory ?? null,
+  const [practiceTab, setPracticeTab] = useState<'drills' | 'would_you_call' | 'decision_practice'>(
+    initialMode,
   );
+  const [selectedCategory, setSelectedCategory] = useState<DrillCategory | null>(initialCategory ?? null);
 
   useEffect(() => {
     setPracticeTab(initialMode);
   }, [initialMode, initialDecisionExercise, initialDecisionSessionId]);
   const [focusTag, setFocusTag] = useState<string | undefined>(initialFocusTag);
-  const [quickFiveMinMode, setQuickFiveMinMode] = useState(false);
-
-  const [questionIndex, setQuestionIndex] = useState(0);
-  const [sessionSeed, setSessionSeed] = useState(() => `${Date.now().toString(36)}`);
-  const [usedHint, setUsedHint] = useState(false);
-  const [pickedOptionId, setPickedOptionId] = useState<string | null>(null);
-  const [selectedBestFiveIds, setSelectedBestFiveIds] = useState<string[]>([]);
-  const [bestFiveChecked, setBestFiveChecked] = useState<ReturnType<typeof checkBestFiveSelection> | null>(null);
-
-  const [sessionStats, setSessionStats] = useState({
-    answered: 0,
-    independentCorrect: 0,
-    hintedCorrect: 0,
-    missed: 0,
-  });
+  const [fixedSet, setFixedSet] = useState(checkpoint?.fixedSet ?? false);
+  const [questionIndex, setQuestionIndex] = useState(checkpoint?.questionIndex ?? 0);
+  const [sessionSeed, setSessionSeed] = useState(() => checkpoint?.sessionSeed ?? Date.now().toString(36));
+  const [usedHint, setUsedHint] = useState(checkpoint?.usedHint ?? false);
+  const [pickedOptionId, setPickedOptionId] = useState<string | null>(checkpoint?.pickedOptionId ?? null);
+  const [selectedBestFiveIds, setSelectedBestFiveIds] = useState<string[]>(
+    checkpoint?.selectedBestFiveIds ?? [],
+  );
+  const [bestFiveChecked, setBestFiveChecked] = useState<DrillCheckpoint['bestFiveChecked']>(
+    checkpoint?.bestFiveChecked ?? null,
+  );
+  const [sessionStats, setSessionStats] = useState(
+    checkpoint?.sessionStats ?? {
+      answered: 0,
+      independentCorrect: 0,
+      hintedCorrect: 0,
+      missed: 0,
+    },
+  );
 
   useEffect(() => {
-    if (initialCategory) {
-      setSelectedCategory(initialCategory);
-      setFocusTag(initialFocusTag);
-      setQuestionIndex(0);
-      setSessionSeed(`targeted-${Date.now().toString(36)}`);
-      setUsedHint(false);
-      setPickedOptionId(null);
-      setSelectedBestFiveIds([]);
-      setBestFiveChecked(null);
-      setSessionStats({ answered: 0, independentCorrect: 0, hintedCorrect: 0, missed: 0 });
-    }
-  }, [initialCategory, initialFocusTag]);
+    if (practiceTab !== 'drills' || !selectedCategory) return;
+    const saved: DrillCheckpoint = {
+      sessionSeed,
+      questionIndex,
+      fixedSet,
+      usedHint,
+      pickedOptionId,
+      selectedBestFiveIds,
+      bestFiveChecked,
+      sessionStats,
+    };
+    api
+      .updateResume({
+        hasStarted: true,
+        section: 'drills',
+        routeKey: `drill_${selectedCategory}`,
+        label: `Drill · ${DRILL_CATEGORIES.find((d) => d.id === selectedCategory)?.title ?? selectedCategory}`,
+        stateJson: { category: selectedCategory, focusTag, checkpoint: saved },
+      })
+      .catch(() => {});
+  }, [
+    practiceTab,
+    selectedCategory,
+    focusTag,
+    sessionSeed,
+    questionIndex,
+    fixedSet,
+    usedHint,
+    pickedOptionId,
+    selectedBestFiveIds,
+    bestFiveChecked,
+    sessionStats,
+  ]);
 
-  const startDrill = (cat: DrillCategory, fiveMin = false, targetFocus?: string) => {
+  const startDrill = (cat: DrillCategory, useFixedSet = false, targetFocus?: string) => {
     setSelectedCategory(cat);
-    setQuickFiveMinMode(fiveMin);
+    setFixedSet(useFixedSet);
     setFocusTag(targetFocus);
     setQuestionIndex(0);
     setSessionSeed(`${cat}-${Date.now().toString(36)}`);
@@ -90,15 +130,6 @@ export const DrillsView: React.FC<DrillsViewProps> = ({
     setSelectedBestFiveIds([]);
     setBestFiveChecked(null);
     setSessionStats({ answered: 0, independentCorrect: 0, hintedCorrect: 0, missed: 0 });
-    api
-      .updateResume({
-        hasStarted: true,
-        section: 'drills',
-        routeKey: `drill_${cat}`,
-        label: `Drill · ${DRILL_CATEGORIES.find((d) => d.id === cat)?.title ?? cat}`,
-        stateJson: { category: cat, focusTag: targetFocus },
-      })
-      .catch(() => {});
   };
 
   const question: DrillQuestion | null = useMemo(() => {
@@ -106,7 +137,7 @@ export const DrillsView: React.FC<DrillsViewProps> = ({
     return generateDrillQuestion(selectedCategory, `${sessionSeed}-${questionIndex}`, focusTag);
   }, [selectedCategory, sessionSeed, questionIndex, focusTag]);
 
-  const isSessionFinished = quickFiveMinMode && sessionStats.answered >= SESSION_LENGTH;
+  const isSessionFinished = fixedSet && questionIndex >= SESSION_LENGTH;
 
   const handlePickOption = (optId: string) => {
     if (!question || pickedOptionId !== null) return;
@@ -136,7 +167,13 @@ export const DrillsView: React.FC<DrillsViewProps> = ({
   };
 
   const handleSubmitBestFive = () => {
-    if (!question || !question.holeCards || !question.boardCards || selectedBestFiveIds.length !== 5) {
+    if (
+      bestFiveChecked ||
+      !question ||
+      !question.holeCards ||
+      !question.boardCards ||
+      selectedBestFiveIds.length !== 5
+    ) {
       return;
     }
     const all = [...question.holeCards, ...question.boardCards];
@@ -172,36 +209,44 @@ export const DrillsView: React.FC<DrillsViewProps> = ({
     setBestFiveChecked(null);
   };
 
+  const feedbackRef = React.useRef<HTMLDivElement>(null);
+  React.useLayoutEffect(() => {
+    window.scrollTo(0, 0);
+    feedbackRef.current?.scrollIntoView({ block: 'nearest' });
+  }, [practiceTab, selectedCategory, questionIndex, pickedOptionId, bestFiveChecked]);
+
+  const practiceNav = (
+    <nav className="practice-nav" aria-label="Practice mode">
+      <button
+        aria-pressed={practiceTab === 'drills'}
+        onClick={() => setPracticeTab('drills')}
+        data-testid="practice-tab-drills"
+      >
+        Basics
+      </button>
+      <button
+        aria-pressed={practiceTab === 'would_you_call'}
+        onClick={() => setPracticeTab('would_you_call')}
+        data-testid="practice-tab-wyc"
+      >
+        Would you call?
+      </button>
+      <button
+        aria-pressed={practiceTab === 'decision_practice'}
+        onClick={() => setPracticeTab('decision_practice')}
+        data-testid="practice-tab-decision"
+      >
+        <span data-testid="launch-decision-practice-btn">Decision lab</span>
+      </button>
+    </nav>
+  );
+
   if (practiceTab === 'would_you_call') {
     return (
       <div className="stack-md">
-        <div className="row-wrap" style={{ justifyContent: 'center', gap: 6 }}>
-          <button
-            type="button"
-            className="btn btn-sm"
-            onClick={() => setPracticeTab('drills')}
-            data-testid="practice-tab-drills"
-          >
-            <Dumbbell size={14} /> 3-Min Drills
-          </button>
-          <button
-            type="button"
-            className="btn btn-sm btn-primary"
-            onClick={() => setPracticeTab('would_you_call')}
-            data-testid="practice-tab-wyc"
-          >
-            <Target size={14} /> Would You Call?
-          </button>
-          <button
-            type="button"
-            className="btn btn-sm"
-            onClick={() => setPracticeTab('decision_practice')}
-            data-testid="practice-tab-decision"
-          >
-            <Compass size={14} /> Full Decision Lab
-          </button>
-        </div>
+        {practiceNav}
         <WouldYouCallView
+          initialTab={initialCallTab}
           fourColor={fourColor}
           speakCards={speakCards}
           onBackToPoker={onGoToTable}
@@ -214,32 +259,7 @@ export const DrillsView: React.FC<DrillsViewProps> = ({
   if (practiceTab === 'decision_practice') {
     return (
       <div className="stack-md">
-        <div className="row-wrap" style={{ justifyContent: 'center', gap: 6 }}>
-          <button
-            type="button"
-            className="btn btn-sm"
-            onClick={() => setPracticeTab('drills')}
-            data-testid="practice-tab-drills"
-          >
-            <Dumbbell size={14} /> 3-Min Drills
-          </button>
-          <button
-            type="button"
-            className="btn btn-sm"
-            onClick={() => setPracticeTab('would_you_call')}
-            data-testid="practice-tab-wyc"
-          >
-            <Target size={14} /> Would You Call?
-          </button>
-          <button
-            type="button"
-            className="btn btn-sm btn-primary"
-            onClick={() => setPracticeTab('decision_practice')}
-            data-testid="practice-tab-decision"
-          >
-            <Compass size={14} /> Full Decision Lab
-          </button>
-        </div>
+        {practiceNav}
         <DecisionPracticeView
           initialExercise={initialDecisionExercise}
           initialSessionId={initialDecisionSessionId}
@@ -255,152 +275,53 @@ export const DrillsView: React.FC<DrillsViewProps> = ({
   if (!selectedCategory) {
     return (
       <div className="stack-lg" style={{ maxWidth: 1120, margin: '0 auto' }}>
-        <div className="row-wrap" style={{ justifyContent: 'center', gap: 6 }}>
-          <button
-            type="button"
-            className="btn btn-sm btn-primary"
-            onClick={() => setPracticeTab('drills')}
-            data-testid="practice-tab-drills"
-          >
-            <Dumbbell size={14} /> 3-Min Drills
-          </button>
-          <button
-            type="button"
-            className="btn btn-sm"
-            onClick={() => setPracticeTab('would_you_call')}
-            data-testid="practice-tab-wyc"
-          >
-            <Target size={14} /> Would You Call?
-          </button>
-          <button
-            type="button"
-            className="btn btn-sm"
-            onClick={() => setPracticeTab('decision_practice')}
-            data-testid="practice-tab-decision"
-          >
-            <Compass size={14} /> Full Decision Lab
-          </button>
-        </div>
+        {practiceNav}
 
-        {/* 3-Minute Mobile Quick Drills */}
-        <div className="panel stack-sm">
-          <div className="row-between">
-            <strong style={{ fontSize: 17 }}>Got 3 Minutes? Pick One Skill</strong>
-            <span className="badge badge-emerald">Phone Friendly</span>
-          </div>
-          <div className="grid-2" style={{ gap: 8 }}>
-            <button
-              type="button"
-              className="btn btn-primary touch-target"
-              onClick={() => startDrill('which_wins', true)}
-              data-testid="quick-drill-winning-hand"
-            >
-              Spot the winning hand
+        <div className="practice-list">
+          <h2>Pick a skill</h2>
+          <p>Eight questions per set. Hints count separately.</p>
+          {(
+            [
+              ['hand_recognition', 'Name your hand', 'quick-5min-drill-btn'],
+              ['which_wins', 'Spot the winner', 'quick-drill-winning-hand'],
+              ['legal_actions', 'Which actions are open?', 'quick-drill-legal-actions'],
+              ['bet_sizes', 'What does it cost to call?', 'quick-drill-call-cost'],
+            ] as const
+          ).map(([category, title, testId], index) => (
+            <button key={category} onClick={() => startDrill(category, true)} data-testid={testId}>
+              <span>0{index + 1}</span>
+              {title}
+              <ArrowRight size={17} />
             </button>
-            <button
-              type="button"
-              className="btn touch-target"
-              onClick={() => startDrill('legal_actions', true)}
-              data-testid="quick-drill-legal-actions"
-            >
-              What can I do here?
-            </button>
-            <button
-              type="button"
-              className="btn touch-target"
-              onClick={() => startDrill('bet_sizes', true)}
-              data-testid="quick-drill-call-cost"
-            >
-              How much does calling cost?
-            </button>
-            <button
-              type="button"
-              className="btn btn-emerald touch-target"
-              onClick={() => setPracticeTab('would_you_call')}
-              data-testid="quick-drill-would-you-call"
-            >
-              Would you call? (Pricing & Bets)
-            </button>
-          </div>
-        </div>
-
-        {/* Featured Optional Mode: Decision Practice */}
-        <div
-          className="panel row-between"
-          style={{
-            borderColor: 'rgba(235, 178, 68, 0.42)',
-            background:
-              'radial-gradient(circle at top right, rgba(25, 93, 68, 0.25), transparent 60%), var(--bg-surface)',
-          }}
-        >
-          <div className="stack-sm" style={{ flex: '1 1 420px' }}>
-            <span className="badge badge-gold" style={{ width: 'fit-content' }}>
-              Optional Mode · 5-Min Session
-            </span>
-            <h2 style={{ fontSize: 22 }}>Decision Practice: Probability, Pricing & Updating</h2>
-            <p style={{ margin: 0, fontSize: 14, color: 'var(--text-secondary)' }}>
-              Practice counting unseen cards, pricing river bets, updating from an opponent’s bet,
-              and reviewing decisions honestly — with an optional market debrief at the end.
-            </p>
-          </div>
-          <button
-            type="button"
-            className="btn btn-primary"
-            onClick={() => setPracticeTab('decision_practice')}
-            data-testid="launch-decision-practice-btn"
-          >
-            <Compass size={17} /> Start Decision Practice
-          </button>
-        </div>
-
-        <div className="panel-subtle row-between">
-          <div>
-            <h2 style={{ fontSize: 22 }}>Focused Poker Drills</h2>
-            <div style={{ fontSize: 14, color: 'var(--text-secondary)' }}>
-              Practice one skill repeatedly with fresh rules-engine-validated examples. Independent
-              answers and hinted answers are tracked separately.
-            </div>
-          </div>
-          <button
-            type="button"
-            className="btn btn-primary"
-            onClick={() => startDrill('hand_recognition', true)}
-            data-testid="quick-5min-drill-btn"
-          >
-            <Clock size={16} /> Start 5-Minute Quick Session
-          </button>
-        </div>
-
-        <div className="grid-2">
-          {DRILL_CATEGORIES.map((cat) => (
-            <div key={cat.id} className="panel stack-sm">
-              <div className="row-between">
-                <h3 style={{ fontSize: 19 }}>{cat.title}</h3>
-                <span className="badge mono">~{cat.estimatedMinutes} min</span>
-              </div>
-              <p style={{ margin: 0, fontSize: 14, color: 'var(--text-secondary)' }}>
-                {cat.description}
-              </p>
-              <div className="row-wrap" style={{ marginTop: 6 }}>
-                <button
-                  type="button"
-                  className="btn btn-primary btn-sm"
-                  onClick={() => startDrill(cat.id, true)}
-                  data-testid={`drill-start-${cat.id}`}
-                >
-                  5-Min Session ({SESSION_LENGTH} reps)
-                </button>
-                <button
-                  type="button"
-                  className="btn btn-sm"
-                  onClick={() => startDrill(cat.id, false)}
-                >
-                  Endless Practice
-                </button>
-              </div>
-            </div>
           ))}
         </div>
+        <details className="practice-more">
+          <summary>All skills &amp; endless practice</summary>
+          <div className="grid-2">
+            {DRILL_CATEGORIES.map((cat) => (
+              <div key={cat.id} className="panel stack-sm">
+                <div className="row-between">
+                  <h3 style={{ fontSize: 19 }}>{cat.title}</h3>
+                  <span className="badge mono">~{cat.estimatedMinutes} min</span>
+                </div>
+                <p style={{ margin: 0, fontSize: 14, color: 'var(--text-secondary)' }}>{cat.description}</p>
+                <div className="row-wrap" style={{ marginTop: 6 }}>
+                  <button
+                    type="button"
+                    className="btn btn-primary btn-sm"
+                    onClick={() => startDrill(cat.id, true)}
+                    data-testid={`drill-start-${cat.id}`}
+                  >
+                    {SESSION_LENGTH} reps
+                  </button>
+                  <button type="button" className="btn btn-sm" onClick={() => startDrill(cat.id, false)}>
+                    Endless Practice
+                  </button>
+                </div>
+              </div>
+            ))}
+          </div>
+        </details>
       </div>
     );
   }
@@ -412,7 +333,7 @@ export const DrillsView: React.FC<DrillsViewProps> = ({
       <div className="panel stack-lg" style={{ maxWidth: 680, margin: '20px auto' }}>
         <div className="row-wrap">
           <CheckCircle2 size={26} color="var(--accent-emerald)" />
-          <h2 style={{ fontSize: 24 }}>5-Minute Session Complete!</h2>
+          <h2 style={{ fontSize: 24 }}>Set complete</h2>
         </div>
         <div className="grid-2">
           <div className="callout callout-emerald">
@@ -429,8 +350,8 @@ export const DrillsView: React.FC<DrillsViewProps> = ({
           </div>
         </div>
         <div style={{ fontSize: 14.5, color: 'var(--text-secondary)' }}>
-          Total reps: {sessionStats.answered} · Missed: {sessionStats.missed}. Every attempt is
-          saved to your Review analytics so you can spot recurring patterns.
+          Total reps: {sessionStats.answered} · Missed: {sessionStats.missed}. Every attempt is saved to your
+          Review analytics so you can spot recurring patterns.
         </div>
         <div className="row-wrap">
           <button
@@ -438,7 +359,7 @@ export const DrillsView: React.FC<DrillsViewProps> = ({
             className="btn btn-primary"
             onClick={() => startDrill(selectedCategory, true, focusTag)}
           >
-            <RefreshCw size={16} /> Run another 5-minute set
+            <RefreshCw size={16} /> Run another set
           </button>
           <button type="button" className="btn" onClick={() => setSelectedCategory(null)}>
             All Drills
@@ -449,40 +370,13 @@ export const DrillsView: React.FC<DrillsViewProps> = ({
   }
 
   const isAnswered = pickedOptionId !== null || bestFiveChecked !== null;
-  const acceptableIds = question?.acceptableOptionIds ?? (question?.correctOptionId ? [question.correctOptionId] : []);
+  const acceptableIds =
+    question?.acceptableOptionIds ?? (question?.correctOptionId ? [question.correctOptionId] : []);
   const wasMcCorrect = pickedOptionId !== null && acceptableIds.includes(pickedOptionId);
 
   return (
     <div className="stack-md" style={{ maxWidth: 960, margin: '0 auto' }}>
-      <div className="row-wrap" style={{ justifyContent: 'center', gap: 6 }}>
-        <button
-          type="button"
-          className="btn btn-sm btn-primary"
-          onClick={() => {
-            setPracticeTab('drills');
-            setSelectedCategory(null);
-          }}
-          data-testid="practice-tab-drills"
-        >
-          <Dumbbell size={14} /> 3-Min Drills
-        </button>
-        <button
-          type="button"
-          className="btn btn-sm"
-          onClick={() => setPracticeTab('would_you_call')}
-          data-testid="practice-tab-wyc"
-        >
-          <Target size={14} /> Would You Call?
-        </button>
-        <button
-          type="button"
-          className="btn btn-sm"
-          onClick={() => setPracticeTab('decision_practice')}
-          data-testid="practice-tab-decision"
-        >
-          <Compass size={14} /> Full Decision Lab
-        </button>
-      </div>
+      {practiceNav}
       <div className="panel-subtle row-between">
         <div className="row-wrap">
           <button type="button" className="btn btn-sm" onClick={() => setSelectedCategory(null)}>
@@ -496,7 +390,7 @@ export const DrillsView: React.FC<DrillsViewProps> = ({
           )}
         </div>
         <div className="row-wrap mono" style={{ fontSize: 13 }}>
-          {quickFiveMinMode && (
+          {fixedSet && (
             <span className="badge badge-blue">
               Rep {Math.min(questionIndex + 1, SESSION_LENGTH)} / {SESSION_LENGTH}
             </span>
@@ -537,12 +431,12 @@ export const DrillsView: React.FC<DrillsViewProps> = ({
 
           {/* Display Cards for MC drills */}
           {question.cards && !question.cardsB && (
-            <div className="card-row" style={{ gap: 10 }}>
+            <div className="card-row" style={{ gap: 6 }}>
               {question.cards.map((c) => (
                 <PlayingCard
                   key={c.id}
                   card={c}
-                  size="md"
+                  size={question.cards!.length >= 5 ? 'sm' : 'md'}
                   fourColor={fourColor}
                   speakOnTap={speakCards}
                 />
@@ -618,81 +512,79 @@ export const DrillsView: React.FC<DrillsViewProps> = ({
           )}
 
           {/* Best-Five 7-card Picker */}
-          {question.questionType === 'best_five_picker' &&
-            question.holeCards &&
-            question.boardCards && (
-              <div className="stack-md">
-                <div className="panel-subtle stack-sm">
-                  <div className="row-between">
-                    <strong>Shared Community Cards</strong>
-                    <span className="badge badge-emerald mono">
-                      {selectedBestFiveIds.length} / 5 chosen
-                    </span>
-                  </div>
-                  <div className="card-row" style={{ gap: 8 }}>
-                    {question.boardCards.map((c) => (
-                      <PlayingCard
-                        key={c.id}
-                        card={c}
-                        size="md"
-                        fourColor={fourColor}
-                        selected={selectedBestFiveIds.includes(c.id)}
-                        onClick={() => {
-                          if (bestFiveChecked) return;
-                          setSelectedBestFiveIds((prev) =>
-                            prev.includes(c.id)
-                              ? prev.filter((x) => x !== c.id)
-                              : prev.length < 5
-                                ? [...prev, c.id]
-                                : prev,
-                          );
-                        }}
-                      />
-                    ))}
-                  </div>
+          {question.questionType === 'best_five_picker' && question.holeCards && question.boardCards && (
+            <div className="stack-md">
+              <div className="panel-subtle stack-sm">
+                <div className="row-between">
+                  <strong>Shared Community Cards</strong>
+                  <span className="badge badge-emerald mono">{selectedBestFiveIds.length} / 5 chosen</span>
                 </div>
-                <div className="panel-subtle stack-sm">
-                  <strong>Your 2 Private Cards</strong>
-                  <div className="card-row" style={{ gap: 10 }}>
-                    {question.holeCards.map((c) => (
-                      <PlayingCard
-                        key={c.id}
-                        card={c}
-                        size="md"
-                        fourColor={fourColor}
-                        selected={selectedBestFiveIds.includes(c.id)}
-                        onClick={() => {
-                          if (bestFiveChecked) return;
-                          setSelectedBestFiveIds((prev) =>
-                            prev.includes(c.id)
-                              ? prev.filter((x) => x !== c.id)
-                              : prev.length < 5
-                                ? [...prev, c.id]
-                                : prev,
-                          );
-                        }}
-                      />
-                    ))}
-                  </div>
+                <div className="card-row" style={{ gap: 8 }}>
+                  {question.boardCards.map((c) => (
+                    <PlayingCard
+                      key={c.id}
+                      card={c}
+                      size="sm"
+                      fourColor={fourColor}
+                      selected={selectedBestFiveIds.includes(c.id)}
+                      onClick={() => {
+                        if (bestFiveChecked) return;
+                        setSelectedBestFiveIds((prev) =>
+                          prev.includes(c.id)
+                            ? prev.filter((x) => x !== c.id)
+                            : prev.length < 5
+                              ? [...prev, c.id]
+                              : prev,
+                        );
+                      }}
+                    />
+                  ))}
                 </div>
-                {!bestFiveChecked && (
-                  <button
-                    type="button"
-                    className="btn btn-primary"
-                    disabled={selectedBestFiveIds.length !== 5}
-                    onClick={handleSubmitBestFive}
-                  >
-                    Submit Best 5 Cards
-                  </button>
-                )}
               </div>
-            )}
+              <div className="panel-subtle stack-sm">
+                <strong>Your 2 Private Cards</strong>
+                <div className="card-row" style={{ gap: 10 }}>
+                  {question.holeCards.map((c) => (
+                    <PlayingCard
+                      key={c.id}
+                      card={c}
+                      size="sm"
+                      fourColor={fourColor}
+                      selected={selectedBestFiveIds.includes(c.id)}
+                      onClick={() => {
+                        if (bestFiveChecked) return;
+                        setSelectedBestFiveIds((prev) =>
+                          prev.includes(c.id)
+                            ? prev.filter((x) => x !== c.id)
+                            : prev.length < 5
+                              ? [...prev, c.id]
+                              : prev,
+                        );
+                      }}
+                    />
+                  ))}
+                </div>
+              </div>
+              {!bestFiveChecked && (
+                <button
+                  type="button"
+                  className="btn btn-primary"
+                  disabled={selectedBestFiveIds.length !== 5}
+                  onClick={handleSubmitBestFive}
+                >
+                  Submit Best 5 Cards
+                </button>
+              )}
+            </div>
+          )}
 
           {isAnswered && (
             <div
               className={`callout ${
                 wasMcCorrect || bestFiveChecked?.isBest ? 'callout-emerald' : 'callout-coral'
               } stack-sm`}
+              ref={feedbackRef}
+              role="status"
               data-testid="drill-feedback"
             >
               <strong>
@@ -700,7 +592,7 @@ export const DrillsView: React.FC<DrillsViewProps> = ({
                   ? usedHint
                     ? 'Correct (with hint)'
                     : 'Correct (independent)!'
-                  : 'Not quite — here is why:'}
+                  : 'Try again'}
               </strong>
               <p style={{ margin: 0, fontSize: 14.5 }}>
                 {bestFiveChecked ? bestFiveChecked.feedback : question.explanation}
@@ -711,6 +603,7 @@ export const DrillsView: React.FC<DrillsViewProps> = ({
                     type="button"
                     className="btn btn-sm touch-target"
                     onClick={() => {
+                      setUsedHint(true);
                       setPickedOptionId(null);
                       setBestFiveChecked(null);
                       setSelectedBestFiveIds([]);
@@ -726,7 +619,7 @@ export const DrillsView: React.FC<DrillsViewProps> = ({
                   onClick={nextQuestion}
                   data-testid="drill-next-btn"
                 >
-                  {wasMcCorrect || bestFiveChecked?.isBest ? 'Next fresh example' : 'Try a similar spot'}{' '}
+                  {fixedSet && questionIndex + 1 === SESSION_LENGTH ? 'See results' : 'Next question'}{' '}
                   <ArrowRight size={15} />
                 </button>
               </div>

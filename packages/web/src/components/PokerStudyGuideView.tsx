@@ -19,6 +19,7 @@ import { LessonProgressRow, api } from '../api';
 export type OddsLabTab = 'draws' | 'call_ev' | 'bet_ev' | 'position_fcr';
 
 interface PokerStudyGuideViewProps {
+  initialLessonId?: string;
   initialModuleId?: string;
   lessonProgress: LessonProgressRow[];
   onProgressSaved: (row: LessonProgressRow) => void;
@@ -125,7 +126,7 @@ const PositionWheelDiagram: React.FC = () => {
 
         <div className="position-felt-strip">
           <span>Clockwise Action →</span>
-          <span className="position-felt-note">Postflop starts at SB, ends on BTN</span>
+          <span className="position-felt-note">After the flop, start left of the button. Skip folds and all-ins.</span>
         </div>
 
         <div className="position-row-bottom">
@@ -238,16 +239,16 @@ const STREET_ROADMAP: StreetRoadmapSpec[] = [
     label: '3. Turn',
     cardsSeen: '4th shared card · 46 unseen',
     coreQuestion: 'Is my hand strong enough to play a big pot, or is it a bluff-catcher / draw?',
-    gameTheory: 'Polarization — turn bets represent either BIG VALUE (Top Pair good kicker+) OR HIGH-EQUITY SEMI-BLUFFS; medium hands want a cheap river.',
+    gameTheory: 'Polarization · A big bet can mean a strong hand or a bluff. Think about which draws might bet here.',
     probabilities: 'Exact 1-card math peaks here! Hit % = Outs ÷ 46 (≈ Outs × 2). Compare directly against Pot Odds = Call ÷ (Pot + Call).',
     fcrRule: 'Bet big value & semi-bluffs · Call when draw % or bluff-catch equity beats pot odds · Fold weak draws paying too much.',
   },
   {
     id: 'river',
     label: '4. River',
-    cardsSeen: '5th & final card · 0 unseen',
+    cardsSeen: '5th & final card · 0 cards to come',
     coreQuestion: 'Can worse hands call my bet (Value), or do I beat enough bluffs to call theirs?',
-    gameTheory: 'Pure Value vs. Pure Bluff — no draws remain! Never raise a medium pair on the river (only better hands call); defend bluff-catchers against aggressive bettors.',
+    gameTheory: 'No cards to come. Before raising, ask which worse hands would call or which better hands might fold.',
     probabilities: '0 outs left! Switch completely from draw odds to Range Equity: beat at least Call ÷ (Pot + Call) of their betting range to call, or get Bet ÷ (Pot + Bet) folds to bluff.',
     fcrRule: 'Value Bet strong hands (~50–75% pot) · Call medium bluff-catchers if price is right · Fold missed air facing bets.',
   },
@@ -299,6 +300,7 @@ const StreetRoadmapVisual: React.FC = () => {
 };
 
 export const PokerStudyGuideView: React.FC<PokerStudyGuideViewProps> = ({
+  initialLessonId,
   initialModuleId,
   lessonProgress,
   onProgressSaved,
@@ -309,7 +311,8 @@ export const PokerStudyGuideView: React.FC<PokerStudyGuideViewProps> = ({
     ? Math.max(0, POKER_STUDY_MODULES.findIndex((m) => m.id === initialModuleId))
     : 0;
   const [moduleIndex, setModuleIndex] = useState(initialIdx);
-  const [lessonIndex, setLessonIndex] = useState(0);
+  const [lessonIndex, setLessonIndex] = useState(() =>
+    Math.max(0, POKER_STUDY_MODULES[initialIdx].lessons.findIndex(l => l.id === initialLessonId)));
   const [selectedOption, setSelectedOption] = useState<string | null>(null);
   const [checkSubmitted, setCheckSubmitted] = useState(false);
 
@@ -320,6 +323,12 @@ export const PokerStudyGuideView: React.FC<PokerStudyGuideViewProps> = ({
 
   const activeModule: PokerStudyModule = POKER_STUDY_MODULES[moduleIndex] ?? POKER_STUDY_MODULES[0];
   const activeLesson: PokerStudyLesson = activeModule.lessons[lessonIndex] ?? activeModule.lessons[0];
+
+  React.useEffect(() => {
+    api.updateResume({hasStarted:true, section:'learn', routeKey:'study_guide',
+      label:activeLesson.title, stateJson:{moduleId:activeModule.id, lessonId:activeLesson.id}
+    }).catch(() => {});
+  }, [activeModule, activeLesson]);
 
   const selectLesson = (mIdx: number, lIdx: number) => {
     setModuleIndex(mIdx);

@@ -53,11 +53,28 @@ npm run dev
 
 ---
 
+## Live $1/$2 table
+
+Open **Live table simulator** on the home screen. You start with $200 in practice chips at a nine-handed table. There is no rake or tipping. Opponents use built-in heuristics. This is a practice table, not a solver.
+
+- **Adaptive** begins with a fixed teaching deal. Follow the action clockwise, estimate what opponents can hold and decide when to calculate pot odds. You can fold or raise at any time on your turn. A raise takes the bots off the teaching line. After the first deal, cards are shuffled, stacks carry over and the button rotates. Questions become less frequent after consecutive correct answers.
+- **Every street** keeps the questions on. **Free play** starts with a shuffled hand and leaves the instructor available through the book icon. Changing modes during play preserves the deal.
+- **Next action** advances one opponent. **Next stop** and **Auto** stop for questions and your decisions. Tap a seat to see its actions. Use **My plan** to record a read or test the expected value of calling before you act. The estimate assumes betting ends with the call.
+- **Review** replays a hand. Reloading resumes the last saved question, feedback or action. Unsubmitted notes attach when you act. Completed hands remain available after a new session.
+
 ## Running Tests & Verification
 
 ```bash
 # Typecheck all 3 workspaces (poker-engine, server, web)
 npm run typecheck
+
+# Check portrait layouts, guided hands and the standalone offline build
+npm run test:e2e:mobile
+npm run test:e2e:v3
+npm run test:e2e:live
+VITE_STATIC_MODE=true npm --workspace=@poker-zero/web run build
+node e2e/offline-iphone.mjs
+npm run build
 
 # Run rules engine unit tests + SQLite backend integration tests
 npm test
@@ -69,6 +86,10 @@ npm run test:e2e
 
 ---
 
+## GitHub Pages
+
+After pushing main, run `scripts/deploy-pages.sh` from a clean checkout. It builds in static mode, runs the offline walkthrough including the live table, publishes a fast-forward commit to `gh-pages`, then restores the normal local build. To test a published build in a fresh browser context, run `LIVE_URL=https://jju1ianf.github.io/poker-zero/ npm run test:e2e:live`. The browser goes offline after installing the service worker.
+
 ## Where Your Data Lives, Backup & Restore
 
 By default, all your progress, active paused hands, saved hands, notes, skill attempts, and settings are stored locally in:
@@ -79,7 +100,7 @@ By default, all your progress, active paused hands, saved hands, notes, skill at
 
 ### Method 1: Versioned JSON Export & Import (Recommended)
 
-- **In the app:** Go to **Review → Backup & Local Data** and click **Export Versioned JSON Backup (v1)**. To restore, upload or paste the JSON file and click **Validate & Restore Backup**.
+Open **Review → Backup → Export backup (v2)**. To restore, select or paste a version 1 or 2 export and confirm replacement. Phone browser storage and desktop SQLite are separate. Personal estimates in the separate pre-outcome journal stay in the browser.
 - **Via command line (while server is running):**
 
 ```bash

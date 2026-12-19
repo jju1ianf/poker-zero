@@ -213,7 +213,10 @@ export function decideBotAction(obs: BotObservation): PlayerActionInput {
       ? { strength: preflopStrength(obs.holeCards), hasStrongDraw: false }
       : postflopStrength(obs.holeCards, obs.board);
 
-  const s = Math.max(0, Math.min(1, evalInfo.strength + jitter));
+  const field = obs.players.filter(p=>p.seat!==obs.seat&&!p.folded);
+  const multiway = Math.max(0,field.length-1);
+  const early = obs.street==='preflop' && field.length>2 && obs.seat!==obs.buttonSeat;
+  const s = Math.max(0, Math.min(1, evalInfo.strength + jitter - (early ? 0.065 : 0)));
 
   // Archetype thresholds: [callThreshold, betOrRaiseThreshold, bluffRate]
   const params: Record<
@@ -235,7 +238,13 @@ export function decideBotAction(obs: BotObservation): PlayerActionInput {
   if (legal.canCheck) {
     const wantsValueBet = s >= cfg.betAbove;
     const wantsSemiBluff = evalInfo.hasStrongDraw && rng.next() < cfg.bluffChance + 0.22;
-    const wantsBluff = rng.next() < cfg.bluffChance;
+    const wantsBluff = rng.next() < cfg.bluffChance/(1+multiway);
+    // Passive players often take the free flop with middling broadways.
+    const isolate = archetype === 'cautious_beginner' ? evalInfo.strength >= 0.92 : s >= cfg.raiseAbove;
+    if (legal.canRaise && obs.street === 'preflop' && isolate) {
+      const target = obs.bigBlind*(3+multiway);
+      return {type:'raise',amount:Math.min(legal.maxRaiseTo,Math.max(legal.minRaiseTo,target))};
+    }
 
     if (legal.canBet && (wantsValueBet || wantsSemiBluff || wantsBluff)) {
       const target = Math.round(Math.max(obs.bigBlind, obs.pot * cfg.sizeFactor));
@@ -249,7 +258,8 @@ export function decideBotAction(obs: BotObservation): PlayerActionInput {
   const pricePressure = Math.min(0.28, potOddsNeeded * 0.7);
   const effectiveFoldLine = cfg.foldBelow + pricePressure;
 
-  if (legal.canRaise && (s >= cfg.raiseAbove || (evalInfo.hasStrongDraw && rng.next() < cfg.bluffChance))) {
+  const raises = obs.players[obs.seat].streetBet>obs.bigBlind;
+  if (legal.canRaise && !raises && (s >= cfg.raiseAbove || (evalInfo.hasStrongDraw && rng.next() < cfg.bluffChance))) {
     const targetRaise =
       obs.street === 'preflop'
         ? Math.round(obs.currentBet * 2.5 + obs.bigBlind)

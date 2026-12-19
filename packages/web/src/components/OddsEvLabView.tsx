@@ -9,12 +9,10 @@ import {
 import {
   ArrowRight,
   BookOpen,
-  Calculator,
   CheckCircle2,
   Compass,
   Play,
   RefreshCw,
-  Target,
 } from 'lucide-react';
 import { api } from '../api';
 import { PlayingCard } from './PlayingCard';
@@ -54,6 +52,10 @@ export const OddsEvLabView: React.FC<OddsEvLabViewProps> = ({
   onGoToTable,
 }) => {
   const [tab, setTab] = useState<OddsLabTab>(initialTab);
+  React.useEffect(() => {
+    api.updateResume({hasStarted:true, section:'learn', routeKey:'odds',
+      label: `Odds lab · ${tab.replaceAll('_', ' ')}`, stateJson:{tab}}).catch(() => {});
+  }, [tab]);
 
   // Tab 1: Draw Hit Probabilities
   const drawScenarios = useMemo(() => buildDrawProbabilityScenarios(), []);

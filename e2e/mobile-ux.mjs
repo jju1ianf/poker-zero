@@ -46,7 +46,7 @@ async function waitForHealth() {
 
 async function snap(page, name) {
   if (!SHOT_DIR) return;
-  await page.screenshot({ path: path.join(SHOT_DIR, `${name}.png`), fullPage: false });
+  await page.screenshot({ path: path.join(SHOT_DIR, `${name}.png`), fullPage: false, animations: 'disabled' });
 }
 
 async function assertNoHorizontalOverflow(page, label) {
@@ -72,10 +72,22 @@ try {
   });
 
   // =========================================================================
+  async function checkTable(name) {
+    const rects = await page.evaluate(() => ['.board-center-zone','.hero-mobile-tray','.thumb-action-dock','.nav-tabs']
+      .map(selector => {
+        const r = document.querySelector(selector).getBoundingClientRect();
+        return [r.top,r.bottom];
+      }));
+    const [board,hero,dock,nav] = rects;
+    assert(board[0] >= 0 && board[1] <= hero[0] && hero[1] <= dock[0] && dock[1] <= nav[0]+1,
+      `${name} obscured table ${JSON.stringify(rects)}`);
+    await assertNoHorizontalOverflow(page,name);
+  }
   // MAIN FLOW AT STANDARD iPHONE PORTRAIT VIEWPORT (390x844)
   // =========================================================================
   const ctx = await browser.newContext({ viewport: { width: 390, height: 844 } });
   const page = await ctx.newPage();
+  page.setDefaultTimeout(8000);
   const errs = [];
   page.on('console', (m) => {
     if (m.type() === 'error') errs.push(m.text());
@@ -95,6 +107,7 @@ try {
   const readout = await page.getByTestId('card-plain-readout').innerText();
   assert(readout.toLowerCase().includes('eight of hearts'), `Expected eight of hearts readout, got ${readout}`);
 
+  await snap(page, 'lesson');
   await page.getByTestId('step1-common-rank').click();
   await page.getByTestId('step2-swap-to-5h').click();
   await page.getByTestId('step2-answer-yes').click(); // Intentional suit-vs-rank mistake!
@@ -111,6 +124,13 @@ try {
   assert(sdTxt.includes('Which cards could you use?'), 'Showdown should answer all 4 beginner questions');
   await page.getByTestId('first-hand-quieter-fresh').click();
   await page.getByTestId('first-hand-call-btn').waitFor();
+  await page.getByTestId('first-hand-call-btn').click();
+  assert.match(await page.getByTestId('first-hand-showdown').innerText(), /You lose the 4 chips/);
+  assert.match(await page.getByTestId('river-price').innerText(), /25%/);
+  await page.waitForLoadState('networkidle');
+  await page.reload({waitUntil:'networkidle'});
+  await page.getByTestId('resume-btn').click();
+  assert.match(await page.getByTestId('first-hand-showdown').innerText(), /You lose the 4 chips/);
   console.log('✓ Flow 1 (Fresh install -> On-table pair + mistake -> Guided hand -> Quieter fresh variation) passed');
 
   // FLOW 2: Active Guided Table -> Above-the-fold check (Board + Hero Cards + Action Controls ALL visible!)
@@ -136,7 +156,17 @@ try {
   assert(boxes.board && boxes.board.bottom <= 844, `Board not above fold: ${JSON.stringify(boxes.board)}`);
   assert(boxes.hero && boxes.hero.bottom <= 844, `Hero cards not above fold: ${JSON.stringify(boxes.hero)}`);
   assert(boxes.actions && boxes.actions.top < 844, `Action dock not visible above fold: ${JSON.stringify(boxes.actions)}`);
+  for (const [width,height] of [[375,667],[430,932],[390,844]]) {
+    await page.setViewportSize({width,height});
+    await snap(page,'heads-up-'+width);
+    await checkTable('heads up '+width);
+  }
   await snap(page, 'after-02-active-decision');
+  await page.getByTestId('action-btn-raise').click();
+  await page.getByTestId('raise-preset-pot').click();
+  assert.equal(await page.getByTestId('raise-numeric-input').inputValue(),'6',
+    '1/2 heads-up, call 1 into 3 and raise by 4 to 6');
+  await page.getByRole('button',{name:'Close raise sheet'}).click();
 
   // Open Hand Rankings -> Try a Comparison -> Dismiss -> Original hand preserved!
   const potBeforeRef = await page.getByTestId('table-pot-display').innerText();
@@ -193,7 +223,7 @@ try {
 
   // FLOW 3: Six-Player Table -> Raise Sheet with numeric keyboard validation -> Commit once -> Inspect Action History
   await page.getByTestId('mode-sixmax-btn').click();
-  await page.locator('[data-testid^="seat-pod-"]').first().waitFor({ timeout: 10000 });
+  await page.locator('.sixmax-grid .seat-pod').nth(4).waitFor({timeout: 10000});
   await assertNoHorizontalOverflow(page, '6-Player Table 390x844');
 
   // If bots all folded to Hero's BB (a walk), click Next Hand until Hero has an active decision
@@ -209,6 +239,11 @@ try {
   await page.getByTestId('table-action-panel').waitFor({ timeout: 10000 });
   const raiseTrigger = page.getByTestId('action-btn-raise').or(page.getByTestId('action-btn-bet'));
   await raiseTrigger.first().waitFor({ timeout: 5000 });
+  for (const [width,height] of [[375,667],[430,932],[390,844]]) {
+    await page.setViewportSize({width,height});
+    await snap(page,'six-'+width);
+    await checkTable('six seats '+width);
+  }
   await raiseTrigger.first().click();
   await page.getByTestId('raise-preview-panel').waitFor();
   // Invalid huge amount -> inline error & commit disabled
@@ -233,10 +268,19 @@ try {
   await page.locator('[data-testid^="drill-opt-"]').first().waitFor();
   await page.locator('[data-testid^="drill-opt-"]').first().click();
   await page.getByTestId('drill-feedback').waitFor();
+  const feedback = await page.getByTestId('drill-feedback').innerText();
+  await page.reload({waitUntil:'networkidle'});
+  await page.getByTestId('resume-btn').click();
+  assert.equal(await page.getByTestId('drill-feedback').innerText(),feedback);
   console.log('✓ Flow 5 (Returning player mistake-driven 3-min drill from Home) passed');
 
   // FLOW 6: "Would You Call?" (Duke & Sklansky) at 390x844 — Pricing -> 25 Break-Even -> $0.25 Debrief -> 10-Tile 5/10->1/6 -> Pre-Outcome Hidden Reload -> Resulting -> 20-Hand Chart
   await page.getByTestId('nav-drills').click();
+  await snap(page,'practice');
+  const feedbackBox=await page.getByTestId('drill-feedback').boundingBox();
+  assert(feedbackBox.y+feedbackBox.height<=(await page.locator('.nav-tabs').boundingBox()).y);
+  await page.getByRole('button',{name:/All Drills/}).click();
+  await snap(page,'practice-start');
   await page.getByTestId('practice-tab-wyc').click();
   await page.getByTestId('wyc-pricing-panel').waitFor();
 
@@ -278,9 +322,7 @@ try {
 
   // Simulate background/reload mid-decision -> outcome MUST stay hidden!
   await page.reload({ waitUntil: 'networkidle' });
-  await page.getByTestId('nav-drills').click();
-  await page.getByTestId('practice-tab-wyc').click();
-  await page.getByTestId('wyc-tab-resulting').click();
+  await page.getByTestId('resume-btn').click();
   await page.getByTestId('wyc-hidden-outcome-review').waitFor();
   await page.getByTestId('wyc-save-revision-btn').click();
   await page.getByTestId('wyc-reveal-result-btn').click();
@@ -318,6 +360,14 @@ try {
     console.log(`✓ Viewport ${vp.name}: zero horizontal overflow verified`);
   }
 
+  // Isolate the expected failed network request from the main console assertions.
+  const disconnected = await browser.newPage();
+  await disconnected.goto(BASE_URL,{waitUntil:'networkidle'});
+  await disconnected.route('**/api/resume', route => route.abort('failed'));
+  await disconnected.getByTestId('nav-odds').click();
+  await disconnected.getByRole('alert').filter({hasText:'Lost the local server'}).waitFor({timeout:5000});
+  assert.equal(await disconnected.evaluate(()=>localStorage.getItem('poker-zero-offline-store-v2')),null);
+  await disconnected.close();
   assert.equal(errs.length, 0, `Browser console/page errors:\n${errs.join('\n')}`);
   console.log('\nALL MOBILE UX & WOULD YOU CALL E2E CHECKS PASSED WITH 0 ERRORS!');
 } finally {

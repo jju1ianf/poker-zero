@@ -219,6 +219,9 @@ try {
   const bluffTxt = await page.getByTestId('lab-panel-bet-ev').innerText();
   assert(bluffTxt.includes('33.3%') && bluffTxt.includes('+10'), 'Bluff fold equity should show 33.3% BE and +10 EV');
   await snap(page, 'v3-04-iphone-bet-bluff-ev');
+  await page.reload({waitUntil:'networkidle'});
+  await page.getByTestId('resume-btn').click();
+  assert.equal(await page.getByTestId('lab-tab-bet-ev').getAttribute('aria-selected'),'true');
 
   // Tab 4: Position & Fold/Call/Raise (UTG Fold vs BTN Raise on K♠ J♦)
   await page.getByTestId('lab-tab-position').click();
@@ -247,7 +250,7 @@ try {
   await page.getByTestId('action-btn-call').click();
   await page.getByTestId('guided-street-brief').waitFor();
   const pauseNote = await page.getByTestId('guided-last-decision-note').innerText();
-  assert(pauseNote.includes('RAISING'), `Expected preflop coaching note on A-K limp, got "${pauseNote}"`);
+  assert(pauseNote.toLowerCase().includes('raising'), `Expected preflop coaching note on A-K limp, got "${pauseNote}"`);
   const briefTxt = await page.getByTestId('guided-street-brief').innerText();
   assert(briefTxt.includes('What changed:') && briefTxt.includes('How to think'), 'Guided pause should explain what changed & how to think');
   await assertNoHorizontalOverflow(page, 'Flop Guided Pause iPhone');
@@ -261,6 +264,15 @@ try {
     pauseOverlap.pauseTop >= pauseOverlap.heroBottom - 2,
     `Guided pause dock covered hero cards: ${JSON.stringify(pauseOverlap)}`,
   );
+  for(const [width,height] of [[375,667],[430,932],[390,844]]) {
+    await page.setViewportSize({width,height});
+    await assertNoHorizontalOverflow(page, 'Guided flop '+width);
+    await assertNoCardOverlap(page, 'Guided flop '+width);
+    const nav = await page.locator('.nav-tabs').boundingBox();
+    const brief = await page.getByTestId('guided-next-pause').boundingBox();
+    await snap(page, 'flop-'+width);
+    assert(brief.y + brief.height <= nav.y, `Street explanation at ${width} ends at ${brief.y+brief.height}, navigation at ${nav.y}`);
+  }
   await snap(page, 'v4-01-iphone-flop-pause-brief');
   await page.getByTestId('guided-next-btn').click();
   await page.waitForTimeout(250);
@@ -268,7 +280,7 @@ try {
   // Tap Street Mindset Strip to open Mobile Street Game Theory + 4-Step Coach Sheet!
   await page.getByTestId('street-mindset-strip').click();
   const gtCoachTxt = await page.getByTestId('mobile-street-gt-card').innerText();
-  assert(gtCoachTxt.includes('FLOP') && gtCoachTxt.includes('Action Lens'), 'Mobile coach should show Flop Game Theory & Action Lens');
+  assert(/flop/i.test(gtCoachTxt) && /action lens/i.test(gtCoachTxt), 'Mobile coach should show Flop Game Theory & Action Lens');
   const coachTxt = (await page.getByTestId('mobile-four-step-coach').innerText()).toLowerCase();
   assert(coachTxt.includes('1. hand'), 'Mobile coach should show step 1');
   assert(coachTxt.includes('2. your seat'), 'Mobile coach should show step 2');
@@ -277,6 +289,9 @@ try {
 
   // Jump 1-tap from Coach Sheet straight into Module 5 (Street-by-Street Playbook & Interactive 4-Street Roadmap!)
   await page.getByTestId('coach-open-street-playbook').click();
+  await page.getByTestId('street-roadmap-visual').waitFor();
+  await page.reload({waitUntil:'networkidle'});
+  await page.getByTestId('resume-btn').click();
   await page.getByTestId('street-roadmap-visual').waitFor();
   await page.getByTestId('roadmap-street-turn').click();
   const turnDetail = await page.getByTestId('roadmap-street-detail').innerText();

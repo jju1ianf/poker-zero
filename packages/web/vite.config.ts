@@ -38,7 +38,7 @@ self.addEventListener('install', (event) => {
 self.addEventListener('activate', (event) => {
   event.waitUntil(
     caches.keys().then((keys) =>
-      Promise.all(keys.filter((k) => k !== CACHE_NAME).map((k) => caches.delete(k)))
+      Promise.all(keys.filter((k) => k.startsWith('poker-zero-offline-') && k !== CACHE_NAME).map((k) => caches.delete(k)))
     ).then(() => self.clients.claim())
   );
 });
@@ -47,40 +47,28 @@ self.addEventListener('fetch', (event) => {
   const req = event.request;
   if (req.method !== 'GET') return;
   const url = new URL(req.url);
-  // Never intercept local API calls
-  if (url.pathname.startsWith('/api/')) return;
-
-  // Network-first for HTML navigations so deployed GitHub Pages updates load immediately without stale UI,
-  // while falling back cleanly to cached index.html when offline!
+  if (!req.url.startsWith(self.registration.scope) || url.pathname.startsWith('/api/')) return;
+  // Keep each installed shell paired with its own hashed JS and CSS, including during updates.
   if (req.mode === 'navigate' || url.pathname.endsWith('/index.html') || url.pathname.endsWith('/')) {
-    event.respondWith(
-      fetch(req)
-        .then((res) => {
-          if (res && res.status === 200) {
-            const copy = res.clone();
-            caches.open(CACHE_NAME).then((cache) => cache.put('./index.html', copy));
-          }
-          return res;
-        })
-        .catch(() => caches.match('./index.html').then((c) => c || new Response('', { status: 503 })))
-    );
+    event.respondWith((async () => {
+      const controller = new AbortController();
+      const timeout = setTimeout(() => controller.abort(), 2200);
+      try {
+        const res = await fetch(req, {signal: controller.signal});
+        if (res.ok) return res;
+      } catch {
+        // Tunnel or weak signal. Use the last fully installed release.
+      } finally {
+        clearTimeout(timeout);
+      }
+      const cache = await caches.open(CACHE_NAME);
+      return await cache.match('./index.html') || new Response('', {status: 503});
+    })());
     return;
   }
-
-  event.respondWith(
-    caches.match(req).then((cached) => {
-      if (cached) return cached;
-      return fetch(req)
-        .then((res) => {
-          if (res && res.status === 200 && res.type === 'basic') {
-            const copy = res.clone();
-            caches.open(CACHE_NAME).then((cache) => cache.put(req, copy));
-          }
-          return res;
-        })
-        .catch(() => new Response('', { status: 503 }));
-    })
-  );
+  event.respondWith(caches.open(CACHE_NAME).then(async cache =>
+    await cache.match(req) || fetch(req)
+  ));
 });
 `;
       fs.writeFileSync(path.join(distDir, 'sw.js'), swSource);
@@ -102,6 +90,6 @@ export default defineConfig({
   },
   build: {
     outDir: 'dist',
-    sourcemap: true,
+    sourcemap: process.env.VITE_STATIC_MODE !== 'true',
   },
 });

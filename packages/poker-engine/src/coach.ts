@@ -119,12 +119,18 @@ export interface BeginnerHud {
   potOddsWhenFacingBet: PotOddsMath | null;
 }
 
-export function getRaisePreview(state: TableState, seat: number, targetTotalBet: number): RaisePreview {
+type RaiseContext = {
+  pot: number;
+  players: Pick<TableState['players'][number], 'streetBet' | 'stack' | 'folded' | 'allIn'>[];
+};
+
+export function getRaisePreview(state: RaiseContext, seat: number, targetTotalBet: number): RaisePreview {
   const player = state.players[seat];
   const extraChipsFromStack = Math.max(0, targetTotalBet - player.streetBet);
   const remainingStackAfter = Math.max(0, player.stack - extraChipsFromStack);
-  // Next player who currently has streetBet == state.currentBet (or 0 if first bet) must match targetTotalBet
-  const nextPlayerMustCall = Math.max(0, targetTotalBet - state.currentBet);
+  // Skip folded and all-in seats. A short stack can only call its remaining chips.
+  const next = [...state.players.slice(seat + 1), ...state.players.slice(0,seat)].find(p=>!p.folded&&!p.allIn);
+  const nextPlayerMustCall = next ? Math.min(next.stack, Math.max(0, targetTotalBet-next.streetBet)) : 0;
   return {
     newTotalBet: targetTotalBet,
     extraChipsFromStack,
@@ -212,8 +218,12 @@ export function getBeginnerHud(state: TableState, heroSeat: number): BeginnerHud
 
   let potOddsWhenFacingBet: PotOddsMath | null = null;
   if (legal && legal.toCall > 0) {
-    const potBefore = Math.max(0, state.pot - legal.callAmount);
-    potOddsWhenFacingBet = calculatePotOdds(potBefore, legal.callAmount);
+    // A short caller cannot win excess commitments above their own all-in cap.
+    const cap = hero.totalCommitted + legal.callAmount;
+    const eligible = state.players.reduce((sum,p) => sum + Math.min(cap, p.totalCommitted), 0);
+    const odds = calculatePotOdds(Math.max(0, eligible - legal.callAmount), legal.callAmount);
+    potOddsWhenFacingBet = {...odds, explanation:
+      `Call ${legal.callAmount} for a share of ${odds.finalPot} chips (${eligible} eligible now + your call). ${legal.callAmount} ÷ ${odds.finalPot} = ${odds.requiredEquityPct}% break-even equity before rake or later bets.`};
   }
 
   const stInfo = STREET_LABELS[state.street] ?? STREET_LABELS.preflop;
@@ -298,7 +308,7 @@ export function getProgressiveHints(state: TableState, heroSeat: number): Progre
       }
     } else {
       const strong = (isPair && highRank >= 8) || (highRank === 14 && lowRank >= 10) || (highRank === 13 && lowRank >= 11);
-      const playable = isPair || (highRank >= 11 && lowRank >= 8) || (suited && highRank - lowRank <= 2) || legal.callAmount <= state.config.bigBlind;
+      const playable = isPair || (highRank >= 11 && lowRank >= 8) || (suited && highRank - lowRank <= 2);
       if (strong && legal.canRaise && state.currentBet <= state.config.bigBlind) {
         suggestedAction = 'raise';
         suggestedAmount = Math.min(legal.maxRaiseTo, Math.max(legal.minRaiseTo, state.config.bigBlind * 3));
@@ -332,23 +342,22 @@ export function getProgressiveHints(state: TableState, heroSeat: number): Progre
   // Postflop hints
   const best = evaluateBestFive([...hero.holeCards, ...state.board]).best;
   const maxBoardRank = Math.max(...state.board.map((c) => c.rank));
-  const holeUsedInBest = best.makingCardIds.filter((id) =>
-    hero.holeCards.some((c) => c.id === id),
-  ).length;
+  const playsBoard = state.board.length === 5 && best.score === evaluateBestFive(state.board).best.score;
+  const personalPair = hero.holeCards.some(c=>c.rank===best.tiebreakers[0]);
   const strongMade =
-    best.categoryRank >= 2 ||
-    (best.category === 'one_pair' && holeUsedInBest > 0 && best.tiebreakers[0] >= maxBoardRank);
-  const mediumMade = best.category === 'one_pair' && holeUsedInBest > 0;
+    !playsBoard && (best.categoryRank >= 2 ||
+    (best.category === 'one_pair' && personalPair && best.tiebreakers[0] >= maxBoardRank));
+  const mediumMade = best.category === 'one_pair' && personalPair;
   const strongDraw = Boolean(draws && (draws.hasFlushDraw || draws.hasOpenEndedStraightDraw));
 
   const tier1 =
     legal.toCall > 0
-      ? `Notice the bet of ${legal.callAmount} chips into a pot of ${state.pot}. Check what your best 5-card hand is right now (${best.label}) and whether any shared cards give you a draw.`
-      : `Action is checked to you with ${state.pot} chips in the middle. Look at your best 5-card hand (${best.label})${draws && draws.summary.length > 0 ? ` plus your ${draws.summary.join(' & ')}` : ''}.`;
+      ? `You owe ${legal.callAmount} chips. The pot you can contest is ${hud.potOddsWhenFacingBet?.potAfterBet} before your call. What hands beat ${best.shortDescription}?`
+      : `You can check with ${state.pot} chips in the middle. Look at your best 5-card hand (${best.label})${draws && draws.summary.length > 0 ? ` plus your ${draws.summary.join(' & ')}` : ''}.`;
 
   let tier2: string;
   if (legal.toCall > 0 && hud.potOddsWhenFacingBet) {
-    tier2 = `Calling ${legal.callAmount} means you need to win at least ${hud.potOddsWhenFacingBet.requiredEquityPct}% of the time to break even (pot odds ${hud.potOddsWhenFacingBet.oddsRatioText}).${
+    tier2 = `${hud.potOddsWhenFacingBet.explanation}${
       draws && draws.combinedDrawOuts.length > 0
         ? ` You have ${draws.combinedDrawOuts.length} drawing outs (~${draws.nextCardHitPct}% on the next card).`
         : ''
@@ -371,20 +380,26 @@ export function getProgressiveHints(state: TableState, heroSeat: number): Progre
       suggestedAction = 'bet';
       suggestedAmount = Math.max(legal.minBet, Math.min(legal.maxBet, Math.round(state.pot * 0.6)));
       headline = `Bet ${suggestedAmount} (for value)`;
-      reasoning = `Your ${best.shortDescription} is strong on this board. Betting around half to two-thirds of the pot gets paid by weaker pairs and draws.`;
+      reasoning = `Your ${best.shortDescription} is strong on this board. Which weaker hands might pay ${suggestedAmount} chips?`;
     } else if (strongDraw && legal.canBet && state.street !== 'river') {
       suggestedAction = 'bet';
       suggestedAmount = Math.max(legal.minBet, Math.min(legal.maxBet, Math.round(state.pot * 0.5)));
       headline = `Check (safe) or Bet ${suggestedAmount} (semi-bluff)`;
-      reasoning = `Checking takes a free card to hit your ${draws!.combinedDrawOuts.length} outs; betting is also reasonable as a semi-bluff if your opponent might fold.`;
+      reasoning = `Checking risks no chips now. You might get a free card to hit your ${draws!.combinedDrawOuts.length} outs; betting is also reasonable as a semi-bluff if your opponent might fold.`;
     } else {
       suggestedAction = 'check';
       headline = 'Check · stay in for 0 chips';
-      reasoning = 'Checking keeps the pot small and lets you see the next card or reach showdown for free.';
+      reasoning = 'Checking adds no chips. If anyone acts behind you, they can still bet.';
     }
   } else {
     const reqPct = hud.potOddsWhenFacingBet?.requiredEquityPct ?? 50;
-    if (strongMade) {
+    const locked = legal.callIsAllIn || !state.players.some(p=>p.seat!==heroSeat&&!p.folded&&!p.allIn);
+    const hit = draws && state.street==='flop' && locked ? draws.byRiverHitPct : draws?.nextCardHitPct;
+    if (playsBoard && best.category==='straight_flush' && best.tiebreakers[0]===14) {
+      suggestedAction='call';
+      headline=`Call ${legal.callAmount} to split`;
+      reasoning='The board is a royal flush. Everyone still in plays the same five cards.';
+    } else if (strongMade) {
       if (best.categoryRank >= 2 && legal.canRaise) {
         suggestedAction = 'raise';
         suggestedAmount = Math.min(legal.maxRaiseTo, Math.max(legal.minRaiseTo, state.currentBet * 2 + Math.round(state.pot * 0.4)));
@@ -395,18 +410,18 @@ export function getProgressiveHints(state: TableState, heroSeat: number): Progre
         headline = `Call ${legal.callAmount}`;
         reasoning = `Your ${best.shortDescription} is strong enough to continue against this bet.`;
       }
-    } else if (strongDraw && draws && (draws.nextCardHitPct >= reqPct - 4 || (state.street === 'flop' && draws.byRiverHitPct >= reqPct))) {
+    } else if (strongDraw && draws && hit !== undefined && hit >= reqPct) {
       suggestedAction = 'call';
       headline = `Call ${legal.callAmount}`;
-      reasoning = `Your ${draws.combinedDrawOuts.length} outs give you roughly ${draws.nextCardHitPct}% on the next card${state.street === 'flop' ? ` (${draws.byRiverHitPct}% by the river)` : ''}, which compares well to the ${reqPct}% pot odds price.`;
+      reasoning = `${hit}% ${locked && state.street==='flop'?'by the river':'on the next card'} versus a ${reqPct}% price. This assumes clean outs. A hit can still lose.`;
     } else if (mediumMade && reqPct <= 28) {
       suggestedAction = 'call';
       headline = `Call ${legal.callAmount}`;
-      reasoning = `The bet is small relative to the pot (${reqPct}% needed), so your ${best.shortDescription} is good enough to call.`;
+      reasoning = `You need ${reqPct}% equity. A call with ${best.shortDescription} assumes enough bluffs or weaker bets. Reconsider against a tight bettor.`;
     } else {
       suggestedAction = 'fold';
       headline = 'Fold';
-      reasoning = `Calling ${legal.callAmount} requires winning ${reqPct}% of the time, and ${best.shortDescription} without a strong draw is likely behind an opponent's bet.`;
+      reasoning = `Calling ${legal.callAmount} requires ${reqPct}% equity. Fold if ${best.shortDescription} cannot win that share against the hands likely to bet.`;
     }
   }
 

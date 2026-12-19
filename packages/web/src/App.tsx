@@ -1,5 +1,5 @@
 import React, { useCallback, useEffect, useState } from 'react';
-import { DecisionExerciseType, DrillCategory } from '@poker-zero/poker-engine';
+import { LIVE_ID, DecisionExerciseType, DrillCategory } from '@poker-zero/poker-engine';
 import {
   BookOpen,
   Calculator,
@@ -13,7 +13,7 @@ import {
 } from 'lucide-react';
 import { BootstrapData, ClientTableView, LessonProgressRow, api } from './api';
 import { BeyondRulesView } from './components/BeyondRulesView';
-import { DrillsView } from './components/DrillsView';
+import { DrillsView, DrillCheckpoint } from './components/DrillsView';
 import { FirstSessionLesson } from './components/FirstSessionLesson';
 import { GlossaryProvider } from './components/GlossaryTerm';
 import { HandReferenceDrawer } from './components/HandReferenceDrawer';
@@ -22,6 +22,8 @@ import { OddsEvLabView } from './components/OddsEvLabView';
 import { OddsLabTab, PokerStudyGuideView } from './components/PokerStudyGuideView';
 import { PokerTableView } from './components/PokerTableView';
 import { ReviewView } from './components/ReviewView';
+import type { WouldYouCallTab } from './components/WouldYouCallView';
+import { LiveTable } from './components/LiveTable';
 import { WelcomeScreen } from './components/WelcomeScreen';
 
 type MainSection = 'welcome' | 'learn' | 'play' | 'odds' | 'drills' | 'review';
@@ -33,14 +35,19 @@ export const App: React.FC = () => {
 
   const [section, setSection] = useState<MainSection>('welcome');
   const [learnSub, setLearnSub] = useState<LearnSubSection>('first_session');
+  const [studyLesson, setStudyLesson] = useState<string>();
   const [studyInitialModId, setStudyInitialModId] = useState<string | undefined>(undefined);
   const [oddsLabTab, setOddsLabTab] = useState<OddsLabTab>('draws');
+  const liveOpened = React.useRef(false);
+  const lastTable = React.useRef<Pick<ClientTableView,'tableId'|'mode'> | null>(null);
   const [activeTableId, setActiveTableId] = useState<string>('guided-main');
   const [activeTableMode, setActiveTableMode] = useState<'guided' | 'independent' | 'branched'>('guided');
   const [reviewHandId, setReviewHandId] = useState<string | null>(null);
   const [reviewSubTab, setReviewSubTab] = useState<'hands' | 'decisions' | 'skills' | 'backup'>('hands');
   const [drillLaunch, setDrillLaunch] = useState<{
     mode?: 'drills' | 'decision_practice' | 'would_you_call';
+    checkpoint?: DrillCheckpoint;
+    callTab?: WouldYouCallTab;
     decisionExercise?: DecisionExerciseType;
     decisionSessionId?: string;
     category?: DrillCategory;
@@ -49,6 +56,17 @@ export const App: React.FC = () => {
 
   const [handRefOpen, setHandRefOpen] = useState(false);
   const [settingsOpen, setSettingsOpen] = useState(false);
+
+  const [saveError, setSaveError] = useState('');
+  useEffect(() => {
+    const showError = (e: Event) => setSaveError((e as CustomEvent<string>).detail);
+    window.addEventListener('poker-storage-error', showError);
+    return () => window.removeEventListener('poker-storage-error', showError);
+  }, []);
+  React.useLayoutEffect(() => {
+    // Drills can restore a graded answer and scroll its feedback above the bottom tabs.
+    if (section !== 'drills') window.scrollTo(0, 0);
+  }, [section, learnSub]);
 
   const loadBootstrap = useCallback(async () => {
     try {
@@ -107,16 +125,13 @@ export const App: React.FC = () => {
   const handleStartNeverPlayed = () => {
     setSection('learn');
     setLearnSub('first_session');
-    api
-      .updateResume({
-        hasStarted: true,
-        section: 'learn',
-        routeKey: 'first_session',
-        label: 'First Session · Step 1 of 5',
-        stateJson: { stepIndex: 0 },
-      })
-      .then((rs) => setBoot((prev) => (prev ? { ...prev, resumeState: rs } : prev)))
-      .catch(() => {});
+  };
+
+  const openLive = () => {
+    setActiveTableId(LIVE_ID);
+    setActiveTableMode('independent');
+    setSection('play');
+    window.scrollTo(0,0);
   };
 
   const handleResume = () => {
@@ -130,7 +145,17 @@ export const App: React.FC = () => {
       setSection('play');
       return;
     }
+    if (rs.routeKey === 'odds') {
+      setOddsLabTab((rs.stateJson?.tab as OddsLabTab) ?? 'draws');
+      setSection('odds');
+      return;
+    }
     if (rs.section === 'drills') {
+      if (rs.routeKey === 'would_you_call') {
+        setDrillLaunch({mode:'would_you_call', callTab:rs.stateJson?.tab as WouldYouCallTab});
+        setSection('drills');
+        return;
+      }
       if (rs.routeKey === 'decision_practice' || rs.stateJson?.mode === 'decision_practice') {
         setDrillLaunch({
           mode: 'decision_practice',
@@ -141,7 +166,7 @@ export const App: React.FC = () => {
       }
       const cat = rs.stateJson?.category as DrillCategory | undefined;
       const ft = rs.stateJson?.focusTag as string | undefined;
-      setDrillLaunch({ mode: 'drills', category: cat, focusTag: ft });
+      setDrillLaunch({ mode:'drills', category:cat, focusTag:ft, checkpoint:rs.stateJson?.checkpoint as DrillCheckpoint | undefined });
       setSection('drills');
       return;
     }
@@ -151,7 +176,11 @@ export const App: React.FC = () => {
     }
     setSection('learn');
     if (rs.routeKey === 'hand_workshop') setLearnSub('hand_workshop');
-    else if (rs.routeKey === 'study_guide') setLearnSub('study_guide');
+    else if (rs.routeKey === 'study_guide') {
+      setStudyInitialModId(String(rs.stateJson?.moduleId ?? ''));
+      setStudyLesson(String(rs.stateJson?.lessonId ?? ''));
+      setLearnSub('study_guide');
+    }
     else if (rs.routeKey.startsWith('beyond_')) setLearnSub('beyond_rules');
     else setLearnSub('first_session');
   };
@@ -178,10 +207,10 @@ export const App: React.FC = () => {
   if (loadError) {
     return (
       <div style={{ maxWidth: 620, margin: '60px auto', padding: 24 }} className="panel stack-md">
-        <h2>Unable to connect to local Poker Zero server</h2>
+        <h2>Could not open your progress</h2>
         <p style={{ margin: 0, color: 'var(--text-secondary)' }}>{loadError}</p>
         <button type="button" className="btn btn-primary" onClick={() => loadBootstrap()}>
-          Retry connection
+          Retry
         </button>
       </div>
     );
@@ -201,6 +230,9 @@ export const App: React.FC = () => {
   return (
     <GlossaryProvider>
       <div className={`app-shell ${settings.reducedMotion ? 'reduced-motion' : ''}`}>
+        {saveError && <div role="alert" className="save-alert">
+          {saveError}<button className="btn" onClick={() => setSaveError('')}>Dismiss</button>
+        </div>}
         {/* Top Bar (Nav stays inline on desktop, docks cleanly at bottom on iPhone!) */}
         <header className="topbar">
           <button
@@ -227,7 +259,13 @@ export const App: React.FC = () => {
             <button
               type="button"
               className={`nav-tab ${section === 'play' ? 'active' : ''}`}
-              onClick={() => setSection('play')}
+              onClick={() => {
+                if (lastTable.current) {
+                  setActiveTableId(lastTable.current.tableId);
+                  setActiveTableMode(lastTable.current.mode);
+                }
+                setSection('play');
+              }}
               data-testid="nav-play"
             >
               <Play size={17} /> <span>Play</span>
@@ -343,6 +381,7 @@ export const App: React.FC = () => {
         <main className="main-content">
           {section === 'welcome' && (
             <WelcomeScreen
+              onLive={openLive}
               resumeState={boot.resumeState}
               fourColor={settings.fourColorDeck}
               mistakePatterns={boot.analytics.mistakePatterns}
@@ -383,7 +422,7 @@ export const App: React.FC = () => {
                   onClick={() => setLearnSub('first_session')}
                   data-testid="learn-sub-first-session"
                 >
-                  1. First Session
+                  First hand
                 </button>
                 <button
                   type="button"
@@ -391,7 +430,7 @@ export const App: React.FC = () => {
                   onClick={() => setLearnSub('hand_workshop')}
                   data-testid="learn-sub-workshop"
                 >
-                  2. Hand Workshop
+                  Hands
                 </button>
                 <button
                   type="button"
@@ -399,7 +438,7 @@ export const App: React.FC = () => {
                   onClick={() => setLearnSub('study_guide')}
                   data-testid="learn-sub-study-guide"
                 >
-                  3. Position &amp; F/C/R Guide
+                  Playbook
                 </button>
                 <button
                   type="button"
@@ -407,7 +446,7 @@ export const App: React.FC = () => {
                   onClick={() => setLearnSub('beyond_rules')}
                   data-testid="learn-sub-beyond"
                 >
-                  4. Beyond Rules &amp; Live $1/$2
+                  Live $1/$2
                 </button>
               </div>
 
@@ -425,6 +464,7 @@ export const App: React.FC = () => {
 
               {learnSub === 'hand_workshop' && (
                 <HandWorkshop
+                  initialSelection={boot.resumeState.routeKey === 'hand_workshop' ? boot.resumeState.stateJson : undefined}
                   lessonProgress={boot.lessonProgress}
                   fourColor={settings.fourColorDeck}
                   speakCards={settings.speakCards}
@@ -440,6 +480,7 @@ export const App: React.FC = () => {
               {learnSub === 'study_guide' && (
                 <PokerStudyGuideView
                   key={studyInitialModId ?? 'default'}
+                  initialLessonId={studyLesson}
                   initialModuleId={studyInitialModId}
                   lessonProgress={boot.lessonProgress}
                   onProgressSaved={handleLessonProgressSaved}
@@ -456,17 +497,32 @@ export const App: React.FC = () => {
               )}
 
               {learnSub === 'beyond_rules' && (
+                <><button type="button" className="btn btn-emerald touch-target" data-testid="learn-live" onClick={openLive}>Play the $1/$2 simulator</button>
                 <BeyondRulesView
+                  initialModule={boot.resumeState.routeKey.startsWith('beyond_') ? boot.resumeState.stateJson?.moduleId as string : undefined}
                   lessonProgress={boot.lessonProgress}
                   fourColor={settings.fourColorDeck}
                   onProgressSaved={handleLessonProgressSaved}
                 />
+                </>
               )}
             </div>
           )}
 
-          {section === 'play' && (
+          {section==='play' && activeTableId===LIVE_ID && (
+            <LiveTable
+              returning={boot.activeTables.some(t=>t.tableId===LIVE_ID)||liveOpened.current}
+              settings={settings}
+              onOpen={()=>{liveOpened.current=true;lastTable.current={tableId:LIVE_ID,mode:'independent'};}}
+              onExit={()=>{setActiveTableId('guided-main'); setActiveTableMode('guided');window.scrollTo(0,0);}}
+              onReview={(id)=>{setReviewSubTab('hands');setReviewHandId(id);setSection('review');}}
+            />
+          )}
+
+          {section === 'play' && activeTableId!==LIVE_ID && (
             <PokerTableView
+              onLive={openLive}
+              onTableChange={({tableId,mode}) => { lastTable.current = {tableId,mode}; }}
               initialTableId={activeTableId}
               initialMode={activeTableMode}
               fourColor={settings.fourColorDeck}
@@ -480,6 +536,7 @@ export const App: React.FC = () => {
               }}
               onOpenHandReference={() => setHandRefOpen(true)}
               onOpenStreetPlaybook={() => {
+                setStudyLesson(undefined);
                 setStudyInitialModId('pmod_street_flow');
                 setLearnSub('study_guide');
                 setSection('learn');
@@ -511,6 +568,8 @@ export const App: React.FC = () => {
           {section === 'drills' && (
             <DrillsView
               initialMode={drillLaunch.mode ?? 'drills'}
+              checkpoint={drillLaunch.checkpoint}
+              initialCallTab={drillLaunch.callTab}
               initialDecisionExercise={drillLaunch.decisionExercise}
               initialDecisionSessionId={drillLaunch.decisionSessionId}
               initialCategory={drillLaunch.category}

@@ -70,7 +70,7 @@ describe('Street-by-street thinking, board texture, and game theory engine', () 
     expect(riverGuide.probabilityRole).toBe('range_bluff_catch');
     expect(riverGuide.probabilityBadge).toContain('0 Outs');
     expect(riverGuide.probabilityGuidance).toContain('20%');
-    expect(riverGuide.actionLens).toContain('BLUFF-CATCHER');
+    expect(riverGuide.actionLens).toMatch(/bluff-catcher/i);
   });
 
   it('produces constructive guided decision micro-coaching notes', () => {
@@ -83,7 +83,7 @@ describe('Street-by-street thinking, board texture, and game theory engine', () 
       potBefore: 3,
       callAmountBefore: 1,
     });
-    expect(limpNote).toContain('RAISING');
+    expect(limpNote).toMatch(/raising/i);
 
     const checkTopPairNote = evaluateGuidedDecisionNote({
       street: 'flop',
@@ -93,6 +93,6 @@ describe('Street-by-street thinking, board texture, and game theory engine', () 
       potBefore: 4,
       callAmountBefore: 0,
     });
-    expect(checkTopPairNote).toContain('VALUE BET');
+    expect(checkTopPairNote).toMatch(/value bet/i);
   });
 });
