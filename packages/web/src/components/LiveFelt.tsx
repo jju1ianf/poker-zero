@@ -44,14 +44,25 @@ export function LiveFelt({ v, settings, onSeat, onCard, highlight }: Props) {
       transform: `translate(${r.left + r.width / 2 - d.left - d.width / 2}px, ${r.top + r.height / 2 - d.top - d.height / 2}px)`,
     });
     if (previous.current !== v.buttonSeat) {
+      // Keep the moving marker outside both seat buttons. An animated descendant
+      // changes its seat's scrollable bounds and moves the tap target across the felt.
       const button = root.querySelector('.button-seat')!;
-      button.animate(
-        [to(locate(previous.current), button.getBoundingClientRect()), { transform: 'translate(0,0)' }],
-        { duration: 500, easing: 'ease-out' },
+      const marker = root.querySelector('.travel-button')!;
+      marker.getAnimations().forEach((a) => a.cancel());
+      const origin = marker.getBoundingClientRect();
+      const duration = 440;
+      marker.animate(
+        [
+          { ...to(locate(previous.current), origin), opacity: 1 },
+          { ...to(button.getBoundingClientRect(), origin), opacity: 1 },
+        ],
+        { duration, easing: 'ease-out' },
       );
+      button.animate([{ opacity: 0 }, { opacity: 0, offset: 0.85 }, { opacity: 1 }], duration);
       previous.current = v.buttonSeat;
     }
     const chip = root.querySelector('.travel-chip')!;
+    chip.getAnimations().forEach((a) => a.cancel());
     const base = chip.getBoundingClientRect(),
       pot = root.querySelector('.live-pot')!.getBoundingClientRect();
     const move = v.actions.at(-1);
@@ -113,6 +124,9 @@ export function LiveFelt({ v, settings, onSeat, onCard, highlight }: Props) {
   return (
     <div className="live-felt" data-testid="live-felt" ref={felt}>
       <i className="travel-chip" aria-hidden="true" />
+      <i className="travel-button" aria-hidden="true">
+        D
+      </i>
       <div className="live-perimeter">
         {[1, 2, 3, 4, 5, 6, 7, 8].map(seat)}
         <div className="live-board">

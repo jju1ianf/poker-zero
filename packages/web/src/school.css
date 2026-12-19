@@ -472,3 +472,20 @@
     letter-spacing: -0.3px;
   }
 }
+
+.travel-button {
+  position: absolute;
+  top: 0;
+  left: 0;
+  z-index: 5;
+  pointer-events: none;
+  opacity: 0;
+  width: 17px;
+  height: 17px;
+  display: grid;
+  place-items: center;
+  border-radius: 50%;
+  background: var(--card-face);
+  color: #14191c;
+  font: 700 11px var(--font-mono);
+}

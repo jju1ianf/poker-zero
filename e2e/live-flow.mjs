@@ -232,6 +232,22 @@ export async function exerciseLive(browser, url, { offline, shots }) {
     await click('nav-play');
     await id('live-result').waitFor();
     await move('live-deal');
+    const bounds = await page.evaluate(async () => {
+      const seats = [...document.querySelectorAll('.live-seat')];
+      const frames = [];
+      const start = performance.now();
+      do {
+        frames.push(Math.max(...seats.map((seat) => seat.scrollWidth - seat.clientWidth)));
+        await new Promise((resolve) => requestAnimationFrame(resolve));
+      } while (performance.now() - start < 520);
+      return frames;
+    });
+    assert.ok(
+      bounds.every((extra) => extra <= 2),
+      'Dealer transition changed seat width: ' + bounds.join(','),
+    );
+    assert.match(await id('live-seat-1').innerText(), /D/);
+    console.log('✓ Seat bounds held for ' + bounds.length + ' frames during the dealer move');
     assert.match(await id('live-hero').innerText(), /\$158/);
     await click('live-settings');
     await move('live-mode-off');
