@@ -472,7 +472,7 @@ export const localBackend = {
     const result=liveView(row);
     if(row!==prev){
       store.activeTables[LIVE_ID]={...row,tableId:LIVE_ID,mode:'independent',updatedAt:now};
-      persistHandInStore(store,row.record,row.state.isComplete);
+      if(!result.school.pending)persistHandInStore(store,row.record,row.state.isComplete);
     }
     store.resumeState={...liveResume(row),updatedAt:now};
     saveStore(store);

@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { InstructorMode, liveView, LiveMove, runLiveRequest, replayHandToStep } from '../src/index.js';
 
-function table(mode: InstructorMode = 'auto') {
+function table(mode: InstructorMode = 'always') {
   let serial = 0;
   const input = () => ({ id: 'live-' + ++serial, seed: 'seed-' + serial, now: '2026-01-01T00:00:00.000Z' });
   let row = runLiveRequest(null, { type: 'open', mode }, input());
@@ -66,7 +66,10 @@ describe('Live $1/$2', () => {
     t.answer('20.7% of her bets');
     expect(t.v.players.slice(1).every((p) => p.cards === null)).toBe(true);
     expect(() => t.move({ type: 'play', action: { type: 'call' }, equity: 101 })).toThrow(/pot share/);
-    const end = t.move({ type: 'play', action: { type: 'call', note: 'missed hearts' }, equity: 25 });
+    const pending = t.move({ type: 'play', action: { type: 'call', note: 'missed hearts' }, equity: 25 });
+    expect(pending.school.pending).toBe(true);
+    expect(pending.resolution).toBeNull();
+    const end = t.move({ type: 'rate', rating: 'Sound' });
     expect(end.actions.at(-1)).toMatchObject({
       markedForReview: true,
       note: expect.stringContaining('call EV +3.75'),

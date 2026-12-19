@@ -465,7 +465,7 @@ export class PokerDatabase {
       const result = liveView(row);
       if (row !== prev) {
         this.saveActiveTable({...row,tableId:LIVE_ID,mode:'independent'});
-        this.saveHand(row.record,row.state.isComplete);
+        if(!result.school.pending)this.saveHand(row.record,row.state.isComplete);
       }
       this.updateResumeState(liveResume(row));
       this.db.exec('COMMIT');

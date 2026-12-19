@@ -2,6 +2,7 @@ import React, { useEffect, useRef, useState } from 'react';
 import { LiveMove, LiveView, getRaisePreview } from '@poker-zero/poker-engine';
 import { Bookmark, X } from 'lucide-react';
 import { PlayingCard } from './PlayingCard';
+import { Clock, PriceStrip, Debrief, Tool } from './LiveStudy';
 import { describeAction } from './LiveFelt';
 
 export function LiveSheet({
@@ -48,12 +49,25 @@ export function LiveSheet({
 }
 
 type Props = { v: LiveView; busy: boolean; send: (move: LiveMove) => void };
-export function LiveActions({ v, busy, send, hint }: Props & { hint: boolean }) {
+export function LiveActions({
+  v,
+  busy,
+  send,
+  hint,
+  reason,
+  paused,
+  coach,
+}: Props & { hint: boolean; reason: string; paused: boolean; coach: () => void }) {
   const legal = v.legal!;
   const min = legal.canBet ? legal.minBet : legal.minRaiseTo;
   const max = legal.canBet ? legal.maxBet : legal.maxRaiseTo;
   const verb = legal.canBet ? 'Bet' : 'Raise to';
   const [show, setShow] = useState<'raise' | 'plan' | null>(null);
+  const [verbal, setVerbal] = useState<{
+    type: 'fold' | 'call' | 'check' | 'bet' | 'raise';
+    amount?: number;
+  }>();
+  const [mistake, setMistake] = useState('');
   const [mark, setMark] = useState(false);
   const [amount, setAmount] = useState(String(min));
   const [note, setNote] = useState('');
@@ -71,12 +85,27 @@ export function LiveActions({ v, busy, send, hint }: Props & { hint: boolean }) 
   );
   const potAfterCall = v.pot + legal.callAmount;
   const size = (f: number) => Math.min(max, Math.max(min, v.currentBet + Math.round(f * potAfterCall)));
-  function play(type: 'fold' | 'call' | 'check' | 'bet' | 'raise', amount?: number) {
+  function play(type: 'fold' | 'call' | 'check' | 'bet' | 'raise', amount?: number, confirmed = false) {
     if (busy || invalid) return;
     setShow(null);
+    if (
+      !confirmed &&
+      (v.school.house.etiquette || v.school.level === 6 || v.school.scenario === 'straddle')
+    ) {
+      setMistake('');
+      setVerbal({ type, amount });
+      return;
+    }
+    setVerbal(undefined);
     send({
       type: 'play',
-      action: { type, amount, markedForReview: mark, note, usedHint: hint || !!estimate },
+      action: {
+        type,
+        amount,
+        markedForReview: mark,
+        note: [reason, note].filter(Boolean).join(' · '),
+        usedHint: hint || !!estimate,
+      },
       equity,
     });
   }
@@ -88,12 +117,51 @@ export function LiveActions({ v, busy, send, hint }: Props & { hint: boolean }) 
             ? 'Check for free'
             : `$${legal.callAmount} to call${legal.callIsAllIn ? ' · all-in' : ''}`}
         </strong>
+        <Clock seconds={v.school.house.timer} paused={paused || !!show || !!verbal} />
         <button className="live-text" data-testid="live-plan" onClick={() => setShow('plan')}>
           <Bookmark size={14} fill={mark || note || estimate ? 'currentColor' : 'none'} />{' '}
           {mark || note || estimate ? 'Plan ready' : 'My plan'}
         </button>
       </div>
-      {v.mode !== 'off' && <p className="live-cue">{v.advice?.cue}</p>}
+      {v.mode !== 'off' && (
+        <button className="cue-link" data-testid="thinking" onClick={coach}>
+          {reason || v.advice?.topic} <b>›</b>
+        </button>
+      )}
+      {verbal && (
+        <LiveSheet title="Say it before moving chips" close={() => setVerbal(undefined)}>
+          <p>Practice aloud. Which announcement commits to your intended action?</p>
+          {[
+            'I call, then raise',
+            verbal.type === 'raise'
+              ? 'Raise to $' + verbal.amount
+              : verbal.type === 'bet'
+                ? 'Bet $' + verbal.amount
+                : verbal.type[0].toUpperCase() + verbal.type.slice(1),
+            'Push some chips, then reach for more',
+          ].map((choice, i) => (
+            <button
+              key={choice}
+              data-testid={'say-' + i}
+              className="btn"
+              disabled={busy}
+              onClick={() =>
+                i === 1
+                  ? play(verbal.type, verbal.amount, true)
+                  : setMistake(
+                      i === 0
+                        ? 'A call can be binding. Announce one action.'
+                        : 'That risks a string bet. State the total first or move chips in one motion.',
+                    )
+              }
+            >
+              {choice}
+            </button>
+          ))}
+          <small>Choose the clear announcement to play your action. Close to reconsider.</small>
+          {mistake && <p role="alert">{mistake}</p>}
+        </LiveSheet>
+      )}
       <div className="live-action-row" data-testid="live-actions">
         {legal.canFold && (
           <button
@@ -146,11 +214,7 @@ export function LiveActions({ v, busy, send, hint }: Props & { hint: boolean }) 
                 <p role="alert">Use a number from 0 to 100.</p>
               ) : (
                 <div className="live-math">
-                  <strong>Break even at {v.price.requiredEquityPct}%</strong>
-                  <p>
-                    ${v.price.callCost} to call ÷ ${v.price.finalPot} after calling. Include ties in your
-                    share.
-                  </p>
+                  <PriceStrip v={v} />
                   {ev !== null && (
                     <p data-testid="live-ev">
                       Your call EV is {ev < 0 ? '−' : '+'}${Math.abs(ev).toFixed(2)} vs folding. {estimate}% ×
@@ -158,7 +222,7 @@ export function LiveActions({ v, busy, send, hint }: Props & { hint: boolean }) 
                     </p>
                   )}
                   <small>
-                    Assumes no more bets or rake. Your estimate is a judgment about the hands they can have.
+                    Assumes no more bets. Your estimate is a judgment about the hands they can have.
                   </small>
                 </div>
               )}
@@ -235,6 +299,12 @@ export function LiveActions({ v, busy, send, hint }: Props & { hint: boolean }) 
                 Pot ${preview.resultingPot} before a response. The next player would need $
                 {preview.nextPlayerMustCall} to call.
               </p>
+              <small>
+                If you lose whenever called, everyone must fold{' '}
+                {Math.round((1000 * preview.extraChipsFromStack) / (v.pot + preview.extraChipsFromStack)) /
+                  10}
+                % of the time to break even before costs.
+              </small>
               {!!legal.callAmount && (
                 <small>
                   For a pot-sized raise, match ${legal.callAmount} first and raise by the new pot of $
@@ -267,17 +337,20 @@ export function LiveResult({
   busy,
   fourColor,
   review,
-}: Props & { fourColor: boolean; review: () => void }) {
+  open,
+}: Props & { open: (t: Tool) => void; fourColor: boolean; review: () => void }) {
   const hero = v.players[0],
     net = hero.stack - hero.start,
-    session = hero.stack - v.invested;
-  const missed = v.answers.filter((a) => !a.right);
+    session = v.school.cash.stacks[0] - v.invested;
+  const graded = v.answers.filter((a) => a.skill !== 'Watch');
+  const missed = graded.filter((a) => !a.right);
+  const cash = v.school.cash.stacks[0];
   const signed = (n: number) => `${n < 0 ? '−' : n > 0 ? '+' : ''}$${Math.abs(n)}`;
   return (
     <div className="live-result" data-testid="live-result">
       <div className="live-question-top">
         <strong>Hand {signed(net)}</strong>
-        <span>Session {signed(session)}</span>
+        <span>{v.scenario ? 'Drill · separate chips' : 'Session ' + signed(session)}</span>
       </div>
       <p>{v.resolution?.summary}</p>
       {v.resolution?.showdownHands.map((p) => (
@@ -293,12 +366,39 @@ export function LiveResult({
           </div>
         </div>
       ))}
-      {v.answers.length > 0 && (
+      {!!v.resolution?.fees && v.resolution.fees.rake + v.resolution.fees.tip > 0 && (
+        <small>
+          Rake ${v.resolution.fees.rake} · Tip ${v.resolution.fees.tip} · Awards shown net
+        </small>
+      )}
+      <div className="live-action-row">
+        <button className="btn" onClick={review} data-testid="live-review">
+          Review
+        </button>
+        <button
+          className="btn btn-primary"
+          disabled={busy}
+          onClick={() => send({ type: 'deal', rebuy: cash < 2 })}
+          data-testid="live-deal"
+        >
+          {cash < 2 ? `Add $${200 - cash} & deal` : 'Deal next hand'}
+        </button>
+      </div>
+      <div className="live-action-row">
+        <button className="btn" data-testid="result-drills" onClick={() => open('drills')}>
+          Train a spot
+        </button>
+        <button className="btn" data-testid="result-report" onClick={() => open('report')}>
+          Session report
+        </button>
+      </div>
+      <Debrief v={v} />
+      {graded.length > 0 && (
         <details>
           <summary>
-            Instructor · {v.answers.length - missed.length}/{v.answers.length} correct
+            Instructor · {graded.length - missed.length}/{graded.length} correct
           </summary>
-          {v.answers.map((a, i) => (
+          {graded.map((a, i) => (
             <div className="live-review" key={i}>
               <strong>
                 {a.right ? '✓' : 'Review'} · {a.prompt}
@@ -330,19 +430,11 @@ export function LiveResult({
             ))}
         </details>
       )}
-      <div className="live-action-row">
-        <button className="btn" onClick={review} data-testid="live-review">
-          Review
-        </button>
-        <button
-          className="btn btn-primary"
-          disabled={busy}
-          onClick={() => send({ type: 'deal', rebuy: hero.stack < 2 })}
-          data-testid="live-deal"
-        >
-          {hero.stack < 2 ? `Add $${200 - hero.stack} & deal` : 'Deal next hand'}
-        </button>
-      </div>
+      {v.school.score === 3 && v.school.level < 7 && (
+        <p>
+          Level {v.school.level} complete. Level {v.school.level + 1} starts next deal.
+        </p>
+      )}
       {v.scripted && (
         <small>Next hand uses a shuffled deck. The button moves one seat and stacks carry over.</small>
       )}

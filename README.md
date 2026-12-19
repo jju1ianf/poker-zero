@@ -55,12 +55,18 @@ npm run dev
 
 ## Live $1/$2 table
 
-Open **Live table simulator** on the home screen. You start with $200 in practice chips at a nine-handed table. There is no rake or tipping. Opponents use built-in heuristics. This is a practice table, not a solver.
+Open **Live table simulator** on the home screen. You start with $200 in practice chips at a nine-handed table. All opponents and lessons run locally. Opponents use heuristics. The instructor grades rule and math questions and leaves uncertain strategy calls to you.
 
-- **Adaptive** begins with a fixed teaching deal. Follow the action clockwise, estimate what opponents can hold and decide when to calculate pot odds. You can fold or raise at any time on your turn. A raise takes the bots off the teaching line. After the first deal, cards are shuffled, stacks carry over and the button rotates. Questions become less frequent after consecutive correct answers.
-- **Every street** keeps the questions on. **Free play** starts with a shuffled hand and leaves the instructor available through the book icon. Changing modes during play preserves the deal.
-- **Next action** advances one opponent. **Next stop** and **Auto** stop for questions and your decisions. Tap a seat to see its actions. Use **My plan** to record a read or test the expected value of calling before you act. The estimate assumes betting ends with the call.
-- **Review** replays a hand. Reloading resumes the last saved question, feedback or action. Unsubmitted notes attach when you act. Completed hands remain available after a new session.
+### Learn while you play
+
+- **Adaptive** begins with turn order and legal actions. Your first two levels walk through the situation, your hand, likely opponents’ hands, the relevant math and your reason for acting. Tap **Decide now** to skip the routine or reopen **5 steps** later. Three correct answers in a row in your current topic advance you on the next deal. Choose any of seven levels in **Learning path**.
+- **Every street** asks the full set of questions. **Free play** opens a shuffled hand without the automatic instructor. Change modes without changing the deal. The first guided table hand uses a fixed teaching line unless you enable the straddle. A raise takes the bots off that line. Subsequent cash hands shuffle and rotate the button.
+- **Next action** advances one opponent. **Next stop** and **Auto** pause for your decisions and questions. After you fold you can still record observations. Predictions are ungraded.
+- **Train a spot** offers 11 setups with illustrative opponent holdings. Earlier actions are staged, the remaining cards are shuffled, and the session stack is unaffected. Training hands count for practice progress. Opponent observations count shuffled table hands only.
+- Tap a seat for its history and chip breakdown. **Ranges** stores weighted starting hands for each opponent by street and compares them with shown cards. **Cards** highlights your best five and lets you try unseen cards. The draw percentage measures hits on the displayed straight or flush outs, not your probability of winning.
+- **My plan** saves notes and an equity estimate when you act. A call EV estimate assumes no more bets. In guided play, assess your reasoning before the result. **Previous** lets you retry a decision with the outcome concealed. It retains up to 150 decisions, prioritizing marked ones. **Review** keeps the full hands.
+- **Casino settings** optionally enables an advisory timer, verbal practice, a $4 live straddle, rake and a dealer tip. The straddle requires a funded under-the-gun seat. Cash fees default to zero. After a flop the simulation rounds rake down on the matched main pot, caps it and deducts one table tip before splitting. No fees apply to teaching or training hands.
+- Open **Session report** for skill scores, a recommended drill and cash-out between hands. Buy-ins, cash-outs and rebuys use practice chips only. All progress stays on the selected device or local server.
 
 ## Running Tests & Verification
 
@@ -72,6 +78,8 @@ npm run typecheck
 npm run test:e2e:mobile
 npm run test:e2e:v3
 npm run test:e2e:live
+# Optional Safari-engine run with Playwright WebKit installed
+E2E_WEBKIT=1 npm run test:e2e:live
 VITE_STATIC_MODE=true npm --workspace=@poker-zero/web run build
 node e2e/offline-iphone.mjs
 npm run build
@@ -131,7 +139,7 @@ cp data/poker-zero-backup.db data/poker-zero.db
 
 - `packages/poker-engine` — Shared, zero-dependency TypeScript No-Limit Texas Hold’em rules engine:
   - 5-card & best-5-of-7 evaluator (including equivalent best-5 detection & playing the board)
-  - Full NLHE state machine (heads-up & 6-max action order, big blind’s option, minimum raises, short all-in re-opening rules, multi-way side pots, folded dead money, split pots & odd-chip rule, strict chip conservation)
+  - Full NLHE state machine (heads-up through nine-handed action order, big blind’s option, minimum raises, short all-in re-opening rules, multi-way side pots, folded dead money, split pots & odd-chip rule, strict chip conservation)
   - Strictly scoped `BotObservation` AI (bots physically cannot read opponent hole cards or future deck cards)
   - Beginner HUD, 3-tier progressive hints, pot odds & EV math engine, glossary, validated curriculum, and 8 focused drill generators
 - `packages/server` — Local Node/Express API + SQLite persistence (`node:sqlite`), fog-of-war hand replayer, branching what-if tables, skill analytics & mistake-pattern detection, and versioned backup export/import

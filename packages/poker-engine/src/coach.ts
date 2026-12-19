@@ -11,11 +11,12 @@ import {
   HandRecord,
   LegalActions,
   TableState,
-  getLegalActions,
+  getLegalActions,tableFees,calculateSidePots,
   replayHandToStep,
 } from './table.js';
 
 export interface PotOddsMath {
+  fees?:number;
   potBeforeBet: number;
   betSize: number;
   potAfterBet: number;
@@ -222,8 +223,20 @@ export function getBeginnerHud(state: TableState, heroSeat: number): BeginnerHud
     const cap = hero.totalCommitted + legal.callAmount;
     const eligible = state.players.reduce((sum,p) => sum + Math.min(cap, p.totalCommitted), 0);
     const odds = calculatePotOdds(Math.max(0, eligible - legal.callAmount), legal.callAmount);
+    // For this price assume no new money. A live player who owes chips must fold
+    // under that assumption. Only an actual short all-in creates a separate main pot.
+    const after=state.players.map(p=>p.seat===heroSeat?{...p,totalCommitted:cap}:
+       !p.allIn&&p.streetBet<state.currentBet?{...p,folded:true}:p);
+    const fees=tableFees(state.config,calculateSidePots(after)[0]?.amount??0);
+    const drop=fees.rake+fees.tip;
+    if(drop){
+      odds.fees=drop;
+      odds.finalPot-=drop;
+      odds.requiredEquityPct=Math.round(1000*legal.callAmount/odds.finalPot)/10;
+      odds.oddsRatioText=`${Math.round(10*(odds.finalPot-legal.callAmount)/legal.callAmount)/10} to 1`;
+    }
     potOddsWhenFacingBet = {...odds, explanation:
-      `Call ${legal.callAmount} for a share of ${odds.finalPot} chips (${eligible} eligible now + your call). ${legal.callAmount} ÷ ${odds.finalPot} = ${odds.requiredEquityPct}% break-even equity before rake or later bets.`};
+      `Call ${legal.callAmount} for a share of ${odds.finalPot} chips (${eligible} eligible now + your call${drop?` less ${drop} in table costs`:""}). ${legal.callAmount} ÷ ${odds.finalPot} = ${odds.requiredEquityPct}% break-even equity if betting ends here.`};
   }
 
   const stInfo = STREET_LABELS[state.street] ?? STREET_LABELS.preflop;

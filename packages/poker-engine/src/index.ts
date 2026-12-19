@@ -15,3 +15,4 @@ export * from './streetThinking.js';
 export * from './backup.js';
 export * from './liveTable.js';
 export * from './liveInstructor.js';
+export * from './liveSchool.js';

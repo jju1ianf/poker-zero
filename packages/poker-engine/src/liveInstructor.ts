@@ -1,10 +1,24 @@
+import type { Scenario } from './liveSchool.js';
 import { BeginnerHud } from './coach.js';
 import { ActionRecord, Street } from './table.js';
 import { Card, formatCard, createDeck } from './cards.js';
 import { compareHands, evaluateBestFive } from './evaluator.js';
 import { classifyPreflopTier } from './streetThinking.js';
 
-export type LiveSkill = 'Order' | 'Hand' | 'Price' | 'Draws' | 'Ranges' | 'Strategy' | 'Reading';
+export type LiveSkill =
+  | 'Order'
+  | 'Hand'
+  | 'Price'
+  | 'Draws'
+  | 'Ranges'
+  | 'Strategy'
+  | 'Reading'
+  | 'Basics'
+  | 'Position'
+  | 'Theory'
+  | 'Etiquette'
+  | 'EV'
+  | 'Watch';
 export type InstructorMode = 'auto' | 'always' | 'off';
 export type SkillLog = Partial<Record<LiveSkill, { right: number; total: number; streak: number }>>;
 export interface LiveCheck {
@@ -29,6 +43,11 @@ interface Spot {
   scripted: boolean;
   mode: InstructorMode;
   skills: SkillLog;
+  level?: number;
+  straddle?: number;
+  scenario?: Scenario;
+  etiquette?: boolean;
+  watched?: boolean;
 }
 
 export function liveLesson(s: Spot) {
@@ -62,8 +81,23 @@ export function liveLesson(s: Spot) {
         : fresh
           ? 'Start with the hands that could reach this round. Watch who bets and who checks.'
           : 'A check can be weak or a trap. Wait for more evidence before ruling out a strong hand.';
+  const topic = hero.folded
+    ? 'Watch the board and the bets. No call to price.'
+    : !own
+      ? 'Watch the action. No math needed yet.'
+      : odds
+        ? street === 'river'
+          ? 'Price the call. Count bluffs and weaker bets you beat. No outs left.'
+          : street === 'preflop'
+            ? 'Check the call price and players behind. No board outs yet.'
+            : outs
+              ? bettingEnds && street === 'flop'
+                ? 'All-in. Compare the price with two-card odds.'
+                : 'Compare call price with next-card odds. A hit may lose.'
+              : 'Price the call against their range. No direct straight or flush draw.'
+        : 'Checking is free. Bet for value or test how often a bluff must work.';
   const priceLine = odds
-    ? `$${cost} ÷ $${odds.finalPot} = ${odds.requiredEquityPct}% break-even equity. Count your share of ties. This assumes no more bets or rake.`
+    ? `$${cost} ÷ $${odds.finalPot} = ${odds.requiredEquityPct}% break-even equity. Count your share of ties. Assumes no more bets. ${odds.fees ? `Includes $${odds.fees} in table costs.` : 'No table costs.'}`
     : 'You can check for free. Before betting, name a worse hand that calls or a better hand that folds.';
   const outType =
     draws?.hasFlushDraw && draws.flushOuts.length === outs
@@ -101,6 +135,7 @@ export function liveLesson(s: Spot) {
             : 'A check is free. What would a bet accomplish?';
   const info = {
     cue,
+    topic,
     guide,
     priceLine: own ? priceLine : 'Wait for your turn to price a call. The amount can change.',
     rangeLine,
@@ -108,15 +143,62 @@ export function liveLesson(s: Spot) {
   if (s.mode === 'off') return { ...info, checks: [] };
 
   // Before an opponent acts, practise following the table rather than solving a bet that does not exist yet.
+  if (
+    hero.folded &&
+    !s.watched &&
+    (fresh || actions.at(-1)?.seat === 0 || lead?.index === actions.at(-1)?.index) &&
+    street !== 'preflop'
+  ) {
+    const names = players.filter((p) => !p.folded).map((p) => p.name);
+    const changed =
+      street === 'flop'
+        ? 'What connected with this flop?'
+        : street === 'turn'
+          ? 'What changed on the turn?'
+          : 'Which draws missed?';
+    const idx = (s.hand + s.board.length) % 3;
+    const latest = s.board.at(-1)!;
+    const countSuit = s.board.filter((c) => c.suit === latest.suit).length;
+    const texture = s.board.some((c) => c !== latest && c.rank === latest.rank)
+      ? 'The board paired. Which hands made trips or a full house?'
+      : countSuit >= 3
+        ? `There are ${countSuit} ${latest.suit} on the board. Consider flushes.`
+        : `The latest card is ${formatCard(latest)}. Who might pair it or complete a straight?`;
+    const prompt =
+      idx === 0
+        ? `${changed} Whose range looks strongest?`
+        : idx === 1
+          ? `${changed} Who do you expect to win?`
+          : `Imagine ${player.name} has one pair. How would you play it?`;
+    checks.push({
+      skill: 'Watch',
+      prompt,
+      options:
+        idx === 2
+          ? lead && lead.totalBet > player.streetBet
+            ? ['Fold', 'Call', 'Consider raising']
+            : ['Check', 'Bet small', 'Bet big']
+          : [...names, 'Too close'],
+      correct: -1,
+      why: texture + ' Watch the next action. One deal cannot prove a range.',
+    });
+    return { ...info, checks };
+  }
   if (fresh && (street === 'preflop' || street === 'flop')) {
     const names = players.filter((p, i) => i !== actor && !p.folded && !p.allIn).map((p) => p.name);
     ask(
       'Order',
-      street === 'preflop' ? 'Who acts first after the blinds?' : 'Who starts this betting round?',
+      street === 'preflop'
+        ? s.straddle
+          ? 'Who acts first after the $4 straddle?'
+          : 'Who acts first after the blinds?'
+        : 'Who starts this betting round?',
       player.name,
       [...names, 'The last raiser regardless of seat', 'The biggest stack'],
       street === 'preflop'
-        ? `${actor === 0 ? 'You are' : player.name + ' is'} first to the left of the big blind. The $1 and $2 blinds are forced bets. Follow the action clockwise and wait your turn.`
+        ? s.straddle
+          ? `${player.name} acts first after the live $4. The straddler acts after the big blind and can raise. Postflop order stays the same.`
+          : `${actor === 0 ? 'You are' : player.name + ' is'} first to the left of the big blind. The $1 and $2 blinds are forced bets. Follow the action clockwise and wait your turn.`
         : `${actor === 0 ? 'You start' : player.name + ' starts'}. After the flop start left of the dealer button, skipping folds and all-ins. The preflop raiser has no special priority.`,
     );
   }
@@ -170,10 +252,10 @@ export function liveLesson(s: Spot) {
     else
       ask(
         'Price',
-        'Nobody raised your big blind. What costs nothing?',
+        'You already match the live bet. What costs nothing?',
         'Check',
         ['Call $2', 'Raise to $4'],
-        'You already posted $2. You can check and see the flop without adding chips.',
+        'You can check without adding chips because you already match the bet.',
       );
   }
   if (own && street !== 'preflop' && best) {
@@ -283,11 +365,266 @@ export function liveLesson(s: Spot) {
       );
     }
   }
+  if (!own && fresh && street === 'preflop' && (s.etiquette || s.level === 6)) {
+    ask(
+      'Etiquette',
+      'You already know you want to fold. What comes first?',
+      'Wait for my turn',
+      ['Announce now', 'Show a neighbor'],
+      'Wait for the action to reach you. An early fold can give away information. Keep both cards protected and in view.',
+    );
+  }
+  if (own && (s.mode === 'auto' || s.scenario || s.etiquette)) {
+    const l = hud.legalActions!;
+    if (cost && street === 'flop')
+      ask(
+        'Basics',
+        'Can you check after someone bets?',
+        'No, I face a bet',
+        ['Yes, it’s free', 'Only on the button'],
+        `You can fold or call $${cost}${l.canRaise ? ' or raise' : ''}. Checking is only available when you owe nothing.`,
+      );
+    else if (cost && street === 'turn')
+      ask(
+        'Basics',
+        'If you fold now, which chips can you keep?',
+        'The chips still in my stack',
+        ['All my earlier bets', 'Half the pot'],
+        'Chips already committed stay in the pot. Consider only the new risk.',
+      );
+    else if (cost && street === 'river')
+      ask(
+        'Basics',
+        'How many more cards can improve your hand?',
+        'None',
+        ['One', 'Two'],
+        'The river is the last card. Compare your best five with the hands that would bet.',
+      );
+    else if (cost)
+      ask(
+        'Basics',
+        'Which action matches the bet without raising?',
+        'Call',
+        ['Fold', 'Check'],
+        `A call adds $${cost} from your stack. Folding ends your claim on this pot.`,
+      );
+    else
+      ask(
+        'Basics',
+        'How can you stay in for free?',
+        'Check',
+        ['Fold', 'Call'],
+        'No chips are due. A check passes the action.',
+      );
+    if (street === 'preflop')
+      ask(
+        'Position',
+        'Where is the dealer button?',
+        players.find((p) => p.positionLabel === 'BTN')!.name,
+        players.map((p) => p.name),
+        'The dealer button moves one seat each cash hand. The first live seat to its left starts after the flop.',
+      );
+    if (odds) {
+      const ev = odds.finalPot * 0.25 - cost;
+      ask(
+        'EV',
+        'Suppose your pot share is 25%. What is call EV if betting ends?',
+        `$${ev.toFixed(2)}`,
+        [`$${(0.25 * odds.finalPot).toFixed(2)}`, `$${(-cost).toFixed(2)}`, '$0.00'],
+        `Your share of the final pot less the call is 0.25 × $${odds.finalPot} − $${cost}. The 25% is an example.`,
+      );
+    }
+    if (!checks.some((q) => q.skill === 'Ranges'))
+      ask(
+        'Ranges',
+        players.filter((p) => !p.folded).length > 2
+          ? 'How does a multiway pot change a call?'
+          : 'What should you use to update their range?',
+        players.filter((p) => !p.folded).length > 2
+          ? 'Include every live opponent'
+          : 'Position, board and bets',
+        ['Only my two cards', 'Only the last bettor matters'],
+        'Consider how each remaining player reached this point. A raise gives more weight to strong hands and plausible bluffs. Revisit your seat reads.',
+      );
+    if (!checks.some((q) => q.skill === 'Strategy'))
+      ask(
+        'Strategy',
+        'What makes a raise a bluff?',
+        'Better hands can fold',
+        ['Worse hands call', 'A large pot'],
+        'Name at least one better hand that might fold. If worse hands call, that supports raising for value.',
+      );
+    if (s.level === 5 && street === 'turn') {
+      const i = checks.findIndex((q) => q.skill === 'Strategy');
+      if (i >= 0) checks.splice(i, 1);
+      ask(
+        'Strategy',
+        'Why check your blockers before bluffing?',
+        'They remove possible calls or folds',
+        ['They guarantee a fold', 'They change the pot size'],
+        'Your cards remove combinations they might hold. Blocking strong calls can help a bluff. Blocking missed draws can hurt.',
+      );
+    }
+    if (s.level === 6 || s.etiquette || s.scenario === 'straddle') {
+      const n = l.canRaise ? l.minRaiseTo : l.minBet;
+      if (l.canRaise || l.canBet)
+        ask(
+          'Etiquette',
+          'How do you put in the minimum aggressive action clearly?',
+          l.canRaise ? `Raise to $${n}` : `Bet $${n}`,
+          ['Call, then raise', 'Add chips in two trips'],
+          'State the total before moving chips. Saying call first can bind you to a call. Avoid a second reach for chips.',
+        );
+      else
+        ask(
+          'Etiquette',
+          'A player before you is thinking. When do you act?',
+          'Wait for my turn',
+          ['Show my cards now', 'Announce early'],
+          'Wait until the action reaches you. Keep live cards protected and visible.',
+        );
+    }
+    if (street === 'river' && odds && players.filter((p) => !p.folded).length === 2)
+      ask(
+        'Theory',
+        'You beat only bluffs. What bluff rate makes a call break even?',
+        `${odds.requiredEquityPct}%`,
+        ['Always half', 'Always zero'],
+        `At ${odds.requiredEquityPct}% you are indifferent between calling and folding. Against fewer bluffs, fold more often. This assumes no ties.`,
+      );
+    else if (street === 'turn' || street === 'river')
+      ask(
+        'Theory',
+        'What does holding the ace of a suit rule out?',
+        'Their ace of that suit',
+        ['Every flush', 'Every bluff'],
+        'A blocker removes combinations. Removing a missed draw can leave fewer bluffs in their range.',
+      );
+    else if (street === 'flop')
+      ask(
+        'Theory',
+        'They fold too often to small bets. Which adjustment attacks that tendency?',
+        'Bluff more selectively into those folds',
+        ['Never bluff', 'Only bet the nuts'],
+        'Balance can make your strategy harder to exploit. Against a reliable overfold, more low-cost bluffs can profit. Recheck the evidence.',
+      );
+    else
+      ask(
+        'Theory',
+        'What if you only ever bet very strong hands?',
+        'They can fold weaker hands',
+        ['They must call more', 'You cannot be exploited'],
+        'A mix of bluffs and value can make bluff-catching difficult. Adjust only when you have evidence of a pattern.',
+      );
+  }
+  if (s.scenario && own && !onStreet.some((a) => a.seat === 0)) {
+    const replace = (skill: LiveSkill, prompt: string, answer: string, wrong: string[], why: string) => {
+      const i = checks.findIndex((q) => q.skill === skill);
+      if (i >= 0) checks.splice(i, 1);
+      ask(skill, prompt, answer, wrong, why);
+    };
+    if (s.scenario === 'kicker' && street === 'flop')
+      replace(
+        'Reading',
+        'Which king beats your K-6 on K-8-3?',
+        'K-Q',
+        ['K-5', 'K-4'],
+        'You share a pair of kings. K-Q plays Q, 8 and 3 as kickers. You play 8, 6 and 3. The queen decides it.',
+      );
+    if (s.scenario === 'turn' && street === 'turn')
+      replace(
+        'Reading',
+        'What did the 10♥ change?',
+        'Flushes and straights arrived',
+        ['My aces improved', 'Only pairs improved'],
+        'Two hearts can now make a flush. Q-J makes a straight. Reconsider which hands bet $20 here.',
+      );
+    if (s.scenario === 'release' && street === 'river')
+      replace(
+        'Reading',
+        'Your aces face four clubs. What beats them?',
+        'Any hand with a club',
+        ['Only two clubs', 'Only a set'],
+        'One club completes a flush. Money already committed is sunk. Compare the price with how often they bet without a club or a straight.',
+      );
+    if (s.scenario === 'fade' && street === 'river')
+      replace(
+        'Reading',
+        'What happened to your kings?',
+        'An ace now beats them',
+        ['Still an overpair', 'Now two pair'],
+        'Any ace pairs the board’s highest card. The turn also completed possible flushes and straights. Reassess before continuing.',
+      );
+    if (s.scenario === 'bluff' && street === 'river')
+      replace(
+        'Strategy',
+        'A $35 bluff into $71 never wins if called. Required folds?',
+        '33.0%',
+        ['49.3%', '66.0%'],
+        'Risk $35 to win $71. Divide 35 by 106. You hold two hearts, so fewer missed heart draws can fold. Name a better hand that could fold.',
+      );
+    if (s.scenario === 'multi' && street === 'flop')
+      replace(
+        'Ranges',
+        'You face five opponents. What should you consider?',
+        'Calls and raises behind',
+        ['Only Maya matters', 'I close the action'],
+        'Players checked before Maya bet. They can still call or raise. Your price may change again.',
+      );
+  }
   // Freeze the selected checks for this moment in the session, so grading cannot change the question sequence.
-  if (s.mode === 'always' || s.scripted) return { ...info, checks };
-  const weak = checks.filter((q) => (s.skills[q.skill]?.streak ?? 0) < 2);
+  if (s.mode === 'always' && !s.scenario) return { ...info, checks };
+  const targets: Record<Scenario, LiveSkill[]> = {
+    open: ['Price', 'Basics'],
+    draw: ['Draws', 'Price'],
+    locked: ['Draws', 'EV'],
+    kicker: ['Hand', 'Reading'],
+    turn: ['Reading', 'Ranges'],
+    multi: ['Ranges', 'Hand'],
+    fade: ['Reading', 'Strategy'],
+    release: ['Reading', 'Ranges'],
+    overbet: ['Price', 'Theory'],
+    straddle: ['Etiquette', 'Price'],
+    bluff: ['Strategy', 'Theory'],
+  };
+  if (s.scenario && own) {
+    const priority = targets[s.scenario].flatMap((k) => checks.filter((c) => c.skill === k));
+    return { ...info, checks: priority.length ? priority : checks.slice(0, 1) };
+  }
+  if (s.etiquette && !own && checks.some((c) => c.skill === 'Etiquette'))
+    return { ...info, checks: checks.filter((c) => c.skill === 'Etiquette') };
+  const level = s.level ?? 1;
+  const focus: LiveSkill[][] = [
+    ['Order', 'Basics'],
+    ['Hand', 'Position'],
+    ['Draws', 'Price', 'EV'],
+    ['Reading', 'Ranges'],
+    ['Strategy'],
+    ['Etiquette'],
+    ['Theory'],
+  ];
+  const relevant = checks.filter((q) => focus[level - 1].includes(q.skill));
+  if (relevant.length) {
+    if (level === 6 && street !== 'preflop' && s.hand % 3 !== 0) return { ...info, checks: [] };
+    const index = level === 3 && relevant.length > 1 && s.hand % 3 === 0 ? relevant.length - 1 : 0;
+    if (
+      level === 1 &&
+      !own &&
+      !s.scripted &&
+      s.hand > 3 &&
+      (s.skills.Order?.streak ?? 0) >= 2 &&
+      s.hand % 4 !== 0
+    )
+      return { ...info, checks: [] };
+    return { ...info, checks: [relevant[index]] };
+  }
+  if (level === 6) return { ...info, checks: [] };
+  const reminders = checks.filter(
+    (q) => focus.slice(0, level - 1).some((items) => items.includes(q.skill)) && s.skills[q.skill],
+  );
+  const weak = reminders.filter((q) => (s.skills[q.skill]?.streak ?? 0) < 2);
   if (weak.length) return { ...info, checks: weak.slice(0, 1) };
   const review = s.hand <= 3 || (s.hand % 4 === 0 && own && !onStreet.some((a) => a.seat === 0));
-  const pick = checks.length ? checks[Math.floor(s.hand / 4) % checks.length] : undefined;
+  const pick = reminders.length ? reminders[Math.floor(s.hand / 4) % reminders.length] : undefined;
   return { ...info, checks: review && pick ? [pick] : [] };
 }

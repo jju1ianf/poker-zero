@@ -1,5 +1,5 @@
 import React from 'react';
-import { ActionRecord, LiveView } from '@poker-zero/poker-engine';
+import { ActionRecord, LiveView, Card } from '@poker-zero/poker-engine';
 import { UserSettings } from '../api';
 import { PlayingCard } from './PlayingCard';
 
@@ -25,12 +25,61 @@ export const positions: Record<string, string> = {
   HJ: 'Hijack',
   CO: 'Cutoff',
 };
-type Props = { v: LiveView; settings: UserSettings; onSeat: (index: number) => void };
-export function LiveFelt({ v, settings, onSeat }: Props) {
+type Props = {
+  v: LiveView;
+  settings: UserSettings;
+  onSeat: (index: number) => void;
+  onCard: (card: Card) => void;
+  highlight: boolean;
+};
+export function LiveFelt({ v, settings, onSeat, onCard, highlight }: Props) {
+  const felt = React.useRef<HTMLDivElement>(null);
+  const previous = React.useRef(v.buttonSeat);
+  React.useLayoutEffect(() => {
+    const root = felt.current;
+    if (!root || matchMedia('(prefers-reduced-motion: reduce)').matches) return;
+    const locate = (seat: number) =>
+      root.querySelector(seat ? '.ls-' + seat : '.live-hero')!.getBoundingClientRect();
+    const to = (r: DOMRect, d: DOMRect) => ({
+      transform: `translate(${r.left + r.width / 2 - d.left - d.width / 2}px, ${r.top + r.height / 2 - d.top - d.height / 2}px)`,
+    });
+    if (previous.current !== v.buttonSeat) {
+      const button = root.querySelector('.button-seat')!;
+      button.animate(
+        [to(locate(previous.current), button.getBoundingClientRect()), { transform: 'translate(0,0)' }],
+        { duration: 500, easing: 'ease-out' },
+      );
+      previous.current = v.buttonSeat;
+    }
+    const chip = root.querySelector('.travel-chip')!;
+    const base = chip.getBoundingClientRect(),
+      pot = root.querySelector('.live-pot')!.getBoundingClientRect();
+    const move = v.actions.at(-1);
+    if (v.isComplete) {
+      const winner = v.resolution?.pots[0].winnerSeats[0];
+      if (winner !== undefined)
+        chip.animate(
+          [
+            { ...to(pot, base), opacity: 1 },
+            { ...to(locate(winner), base), opacity: 0 },
+          ],
+          650,
+        );
+    } else if (move?.addedAmount)
+      chip.animate(
+        [
+          { ...to(locate(move.seat), base), opacity: 1 },
+          { ...to(pot, base), opacity: 0 },
+        ],
+        400,
+      );
+  }, [v.handId, v.actions.length, v.isComplete]);
+  const best = (c: Card) => highlight && v.best?.cards.some((b) => b.id === c.id);
+
   const hero = v.players[0],
     guessOrder = v.question?.skill === 'Order';
   const latest = v.actions.at(-1);
-  const showTurn = !guessOrder && !v.isComplete;
+  const showTurn = !guessOrder && !v.isComplete && !v.school.pending;
   const street = v.street === 'preflop' ? 'Preflop' : v.street[0].toUpperCase() + v.street.slice(1);
   const seat = (i: number) => {
     const p = v.players[i];
@@ -40,7 +89,7 @@ export function LiveFelt({ v, settings, onSeat }: Props) {
       : p.allIn
         ? 'All-in'
         : p.bet > 0
-          ? `${action ? { raise: 'To', call: 'In', bet: 'Bet', check: 'In', fold: '' }[action.type] : 'Blind'} $${p.bet}`
+          ? `${action ? { raise: 'To', call: 'In', bet: 'Bet', check: 'In', fold: '' }[action.type] : v.straddle && p.pos === 'UTG' ? 'Live' : 'Blind'} $${p.bet}`
           : action?.type === 'check'
             ? 'Check'
             : `$${p.stack}`;
@@ -62,12 +111,20 @@ export function LiveFelt({ v, settings, onSeat }: Props) {
     );
   };
   return (
-    <div className="live-felt" data-testid="live-felt">
+    <div className="live-felt" data-testid="live-felt" ref={felt}>
+      <i className="travel-chip" aria-hidden="true" />
       <div className="live-perimeter">
         {[1, 2, 3, 4, 5, 6, 7, 8].map(seat)}
         <div className="live-board">
           <div className="live-street">{street}</div>
           <strong className="live-pot" data-testid="live-pot">
+            <span className="pot-chips" aria-hidden="true">
+              {[100, 25, 5, 1]
+                .filter((d) => v.pot >= d)
+                .map((d) => (
+                  <i key={d} className={'denom d' + d} />
+                ))}
+            </span>
             Pot ${v.pot}
           </strong>
           <div className="live-community" data-testid="live-board">
@@ -79,7 +136,8 @@ export function LiveFelt({ v, settings, onSeat }: Props) {
                   card={v.board[i]}
                   fourColor={settings.fourColorDeck}
                   speakOnTap={settings.speakCards}
-                  onDescribe={() => onSeat(0)}
+                  highlighted={best(v.board[i])}
+                  onDescribe={() => onCard(v.board[i])}
                 />
               ) : (
                 <i key={i} />
@@ -99,12 +157,16 @@ export function LiveFelt({ v, settings, onSeat }: Props) {
               size="sm"
               dimmed={hero.folded}
               speakOnTap={settings.speakCards}
-              onDescribe={() => onSeat(0)}
+              highlighted={best(c)}
+              onDescribe={() => onCard(c)}
             />
           ))}
         </div>
         <div>
-          <strong>You · {hero.pos === 'BTN' ? 'Button' : hero.pos}</strong>
+          <strong>
+            {hero.pos === 'BTN' && <b className="button-seat">D</b>} You ·{' '}
+            {hero.pos === 'BTN' ? 'Button' : hero.pos}
+          </strong>
           <small>
             {hero.folded
               ? 'Folded'
@@ -120,10 +182,19 @@ export function LiveFelt({ v, settings, onSeat }: Props) {
           <small>{v.isComplete ? 'Stack' : `$${hero.bet} in`}</small>
         </div>
       </div>
-      <div className="live-ticker" aria-live="polite">
-        {latest
-          ? describeAction(latest)
-          : `${v.players.find((p) => p.pos === 'SB')?.name} posts $1 · ${v.players.find((p) => p.pos === 'BB')?.name} posts $2`}
+      <div className="live-ticker" aria-live="polite" aria-label="Dealer announcements">
+        {!v.school.pending && (
+          <span className="dealer-says">
+            {v.isComplete ? 'Pot awarded' : latest && latest.street !== v.street ? street : 'Dealer'} ·{' '}
+          </span>
+        )}
+        {v.school.pending
+          ? 'Your decision · Result hidden'
+          : v.straddle && !latest
+            ? `${v.players[(v.buttonSeat + 3) % 9].name} posts the $4 straddle`
+            : latest
+              ? describeAction(latest)
+              : `${v.players.find((p) => p.pos === 'SB')?.name} posts $1 · ${v.players.find((p) => p.pos === 'BB')?.name} posts $2`}
       </div>
     </div>
   );

@@ -1,3 +1,4 @@
+import { exerciseSchool } from './school-flow.mjs';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
@@ -39,6 +40,8 @@ export async function exerciseLive(browser, url, { offline, shots }) {
     }
     const issues = await page.evaluate(() => {
       const result = [];
+      const sheet = document.querySelector('dialog[open]');
+      if (sheet && sheet.scrollWidth > sheet.clientWidth + 2) result.push('dialog overflow');
       if (document.documentElement.scrollWidth > innerWidth + 1) result.push('page overflow');
       const items = [
         ...document.querySelectorAll('.live-seat,.live-community>*,.live-hole>*,.live-pot,.live-street'),
@@ -91,6 +94,18 @@ export async function exerciseLive(browser, url, { offline, shots }) {
     await snap('home');
     await click('welcome-live');
     await snap('intro');
+    await click('intro-level');
+    assert.equal(await page.locator('[data-testid^=level-]').count(), 7);
+    await snap('path');
+    await click('level-1');
+    await click('intro-drills');
+    assert.equal(await page.locator('[data-testid^=train-]').count(), 11);
+    await snap('dealer');
+    await close();
+    await click('intro-house');
+    await snap('casino');
+    await close();
+    await click('live-start-always');
     await click('live-start');
     await id('live-question').waitFor();
     await snap('table');
@@ -112,6 +127,15 @@ export async function exerciseLive(browser, url, { offline, shots }) {
     await click('live-seat-7');
     assert.match(await page.locator('dialog').innerText(), /Private cards hidden[\s\S]*Maya raised to \$8/);
     await close();
+    await click('tool-range');
+    assert.equal(await id('range-seat').inputValue(), '7');
+    await click('range-pairs');
+    await click('range-AA');
+    await snap('grid');
+    await page.getByText('See the full range grid').click();
+    assert.equal(await page.locator('.range-map span').count(), 169);
+    await snap('range-map');
+    await move('range-save');
     await click('live-history');
     await snap('action-history');
     await close();
@@ -138,6 +162,20 @@ export async function exerciseLive(browser, url, { offline, shots }) {
     }
     await answer('Next card');
     await answer('19.4%');
+    await page.locator('.live-community button').first().click();
+    await id('card-role').waitFor();
+    assert.equal(await page.locator('.outs-grid .out-card').count(), 9);
+    await click('trial-Kh');
+    assert.match(await page.locator('.trial-result').innerText(), /flush/i);
+    await snap('outs');
+    await click('highlight-five');
+    assert.equal(await page.locator('.live-felt .highlighted').count(), 5);
+    await click('tool-range');
+    assert.equal(await id('range-AA').getAttribute('aria-pressed'), 'true');
+    await click('range-AA');
+    await click('range-AKs');
+    await snap('new-read');
+    await move('range-save');
     await click('live-coach');
     await snap('instructor');
     await close();
@@ -167,9 +205,25 @@ export async function exerciseLive(browser, url, { offline, shots }) {
     await snap('plan');
     await page.getByText('Attach to my next action').click();
     await match();
+    await id('assess').waitFor();
+    assert.equal(await id('live-result').count(), 0);
+    await snap('assess');
+    await page.reload();
+    await click('resume-btn');
+    await id('assess').waitFor();
+    assert.doesNotMatch(await page.locator('body').innerText(), /Pair of Kings|Maya wins/);
+    await move('rate-Sound');
     await id('live-result').waitFor();
     assert.match(await id('live-result').innerText(), /−\$42/);
     await snap('result');
+    assert.match(await id('live-result').innerText(), /KK · included/);
+    await click('tool-journal');
+    await page.getByText('Marked decisions only').click();
+    assert.doesNotMatch(await page.locator('dialog').innerText(), /Maya wins|Pair of Kings|Missed hearts/);
+    await snap('journal');
+    await move('retry-Fold');
+    assert.match(await id('blind-review').innerText(), /Retry Fold/);
+    await close();
     await page.getByText('Your original reads').click();
     assert.match(await id('live-result').innerText(), /Missed hearts/);
     await click('live-review');
@@ -201,6 +255,7 @@ export async function exerciseLive(browser, url, { offline, shots }) {
     await click('live-size-2');
     await move('live-commit');
     assert.match(await page.locator('.live-ticker').innerText(), /You raised to \$27/);
+    await exerciseSchool({ page, id, click, move, answer, match, fast, close, snap });
     assert.deepEqual(errors, []);
     console.log(
       '✓ Nine seats, reload, instructor, deal, free play, sizing and replay passed',

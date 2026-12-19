@@ -16,6 +16,10 @@ export interface TableConfig {
   bigBlind: number;
   /** Number of seats (2 to 9) */
   seatCount: number;
+  straddle?: number;
+  rakePct?: number;
+  rakeCap?: number;
+  tip?: number;
 }
 
 export interface PlayerSetup {
@@ -95,6 +99,7 @@ export interface ShowdownPlayerResult {
 }
 
 export interface HandResolution {
+  fees?: {rake:number; tip:number};
   endedBy: 'fold' | 'showdown';
   pots: PotPayout[];
   showdownHands: ShowdownPlayerResult[];
@@ -405,15 +410,20 @@ export function createHand(params: {
   const sbPosted = postBlind(sbSeat, config.smallBlind);
   const bbPosted = postBlind(bbSeat, config.bigBlind);
 
+  const utg=(bbSeat+1)%n;
+  if(config.straddle && (n<4 || config.straddle!==config.bigBlind*2 || players[utg].stack<config.straddle))
+    throw Error('A live straddle requires a funded seat left of the big blind.');
+  const straddle=config.straddle?postBlind(utg,config.straddle):0;
+
   // The bring-in remains a full blind when a short BB posts for less in a multiway pot.
   const actionPossible = players.filter(p => !p.allIn).length > 1;
-  const currentBet = actionPossible ? config.bigBlind : Math.max(sbPosted, bbPosted);
-  const pot = sbPosted + bbPosted;
+  const currentBet = straddle || (actionPossible ? config.bigBlind : Math.max(sbPosted, bbPosted));
+  const pot = sbPosted + bbPosted + straddle;
   const pots = calculateSidePots(players);
 
   // In HU: (bbSeat + 1) % 2 === sbSeat === buttonSeat.
   // In 3+: (bbSeat + 1) % n === UTG.
-  const actingSeat = findNextActingSeat(players, bbSeat, currentBet);
+  const actingSeat = findNextActingSeat(players, straddle?utg:bbSeat, currentBet);
 
   const state: TableState = {
     handId,
@@ -429,7 +439,7 @@ export function createHand(params: {
     actingSeat,
     currentBet,
     lastFullBetLevel: currentBet,
-    lastFullRaiseSize: config.bigBlind,
+    lastFullRaiseSize: straddle || config.bigBlind,
     pot,
     pots,
     actions: [],
@@ -522,12 +532,21 @@ function dealBoardForStreet(state: TableState): void {
   }
 }
 
+// Simulation house rule. Charge the matched main pot once, after a flop, before splitting.
+export function tableFees(config: TableConfig,matchedMain:number){
+ const rake=Math.min(Math.floor(matchedMain*(config.rakePct??0)/100),config.rakeCap??0);
+ const tip=Math.min(config.tip??0,Math.max(0,matchedMain-rake-1));
+ return {rake,tip};
+}
 function resolveFoldWin(state: TableState): TableState {
   const winner = state.players.find((p) => !p.folded);
   if (!winner) {
     throw new Error('Invariant violation: no non-folded player remaining');
   }
-  const potAmount = state.players.reduce((s, p) => s + p.totalCommitted, 0);
+  const gross = state.players.reduce((s, p) => s + p.totalCommitted, 0);
+  const [first,second]=state.players.map(p=>p.totalCommitted).sort((a,b)=>b-a);
+  const fees=tableFees(state.config,state.board.length?gross-first+second:0);
+  const potAmount=gross-fees.rake-fees.tip;
   winner.stack += potAmount;
 
   const payout: PotPayout = {
@@ -541,11 +560,11 @@ function resolveFoldWin(state: TableState): TableState {
   };
 
   state.pots = [{ id: 'pot-0', label: 'Main Pot', amount: potAmount, eligibleSeats: [winner.seat] }];
-  state.pot = potAmount;
+  state.pot = gross;
   state.actingSeat = null;
   state.isComplete = true;
   state.resolution = {
-    endedBy: 'fold',
+    endedBy: 'fold',fees,
     pots: [payout],
     showdownHands: [],
     summary: `${winner.name === 'You' ? 'You win' : `${winner.name} wins`} ${potAmount} chips because everyone else folded (no cards need to be shown).`,
@@ -585,7 +604,9 @@ function resolveShowdown(state: TableState): TableState {
   const potPayouts: PotPayout[] = [];
   const n = state.players.length;
 
-  for (const pot of pots) {
+  const fees=tableFees(state.config,pots[0].amount);
+  for (const grossPot of pots) {
+    const pot = grossPot===pots[0]?{...grossPot,amount:grossPot.amount-fees.rake-fees.tip}:grossPot;
     if (pot.eligibleSeats.length === 1) {
       const seat = pot.eligibleSeats[0];
       state.players[seat].stack += pot.amount;
@@ -676,7 +697,7 @@ function resolveShowdown(state: TableState): TableState {
 
   state.isComplete = true;
   state.resolution = {
-    endedBy: 'showdown',
+    endedBy: 'showdown',fees,
     pots: potPayouts,
     showdownHands,
     summary,
@@ -731,7 +752,7 @@ export function assertChipConservation(state: TableState): void {
   const stacksSum = state.players.reduce((s, p) => s + p.stack, 0);
   const committedSum = state.players.reduce((s, p) => s + p.totalCommitted, 0);
   if (state.isComplete) {
-    if (stacksSum !== state.totalInitialChips) {
+    if (stacksSum+(state.resolution?.fees?.rake??0)+(state.resolution?.fees?.tip??0) !== state.totalInitialChips) {
       throw new Error(
         `Chip conservation failed at hand end: stacks=${stacksSum} expected=${state.totalInitialChips}`,
       );

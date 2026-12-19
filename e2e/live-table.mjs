@@ -4,7 +4,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { chromium } from 'playwright-core';
+import { chromium, webkit } from 'playwright-core';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -15,7 +15,7 @@ if (SHOT_DIR) fs.mkdirSync(SHOT_DIR, { recursive: true });
 
 const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'pz-mobile-e2e-'));
 const dbPath = path.join(tmpDir, 'fresh-mobile.db');
-const PORT = 3982;
+const PORT = process.env.E2E_WEBKIT ? 3983 : 3982;
 const BASE_URL = process.env.LIVE_URL || `http://127.0.0.1:${PORT}`;
 
 function startServer() {
@@ -50,10 +50,12 @@ let browser;
 try {
   if (server) await waitForHealth();
   const chromePath = '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome';
-  browser = await chromium.launch({
-    headless: true,
-    executablePath: fs.existsSync(chromePath) ? chromePath : undefined,
-  });
+  browser = process.env.E2E_WEBKIT
+    ? await webkit.launch({ headless: true })
+    : await chromium.launch({
+        headless: true,
+        executablePath: fs.existsSync(chromePath) ? chromePath : undefined,
+      });
 
   await exerciseLive(browser, BASE_URL, { offline: !server, shots: SHOT_DIR });
 } finally {
