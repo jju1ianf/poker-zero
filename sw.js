@@ -1,4 +1,4 @@
-const CACHE_NAME = "poker-zero-offline-mxutxpvr";
+const CACHE_NAME = "poker-zero-offline-mxuutqm6";
 const PRECACHE_URLS = [
   "./",
   "./index.html",
@@ -9,8 +9,8 @@ const PRECACHE_URLS = [
   "./assets/fraunces-latin-ext-600-normal-BtzmzP0X.woff2",
   "./assets/fraunces-vietnamese-600-normal-BjlAJixd.woff2",
   "./assets/fraunces-vietnamese-600-normal-DlAl5EAR.woff",
-  "./assets/index-Dgycwz_u.css",
-  "./assets/index-K0j5nGC-.js",
+  "./assets/index-BAMYCTyC.css",
+  "./assets/index-BvIdkJ6X.js",
   "./assets/inter-cyrillic-400-normal-HOLc17fK.woff",
   "./assets/inter-cyrillic-400-normal-obahsSVq.woff2",
   "./assets/inter-cyrillic-500-normal-BasfLYem.woff2",
